@@ -96,10 +96,10 @@ void TestJumpArms() {
                     const int j=mapping[i];
                     auto actual=Multiply(ReadRows(render+i*12),bind[j]);actual.origin=Add(actual.origin,camera);
                     if(step==0 && eye==0) baseline[j]=actual;
-                    if(j>=8 && j<=13) {
-                        Check(firstperson::Length(Sub(actual.origin,baseline[j].origin))<.1f &&
-                              WristBasisError(actual.basis,baseline[j].basis)<.001f,
-                              "takeoff and landing native shoulder snaps cannot flash either eye's arms");
+                    if(state==28 && (j==8 || j==11)) {
+                        auto shoulder=Multiply(ReadRows(ikNative+i*12),bind[j]);shoulder.origin=Add(shoulder.origin,camera);
+                        Check(firstperson::Length(Sub(actual.origin,shoulder.origin))<.1f,
+                              "jump shoulders remain attached to the currently rendered torso in both eyes");
                     }
                     if(state==28 && j<8) Check(!std::memcmp(render+i*12,ikNative+i*12,12*sizeof(float)),
                                               "native airborne torso and legs remain animated");
@@ -128,8 +128,11 @@ void TestJumpArms() {
                 }
                 Field<uint32_t>(off::item_mesh_bits)=0x3600;Detour_GetJoints(item);render=FirstPersonBodySkin(mask);
                 for(int i=0;i<count;++i) if(mapping[i]>=8 && mapping[i]<=13)
-                    for(int k=0;k<12;++k) Check(std::fabs(render[i*12+k]-saved[i*12+k])<.04f,
+                    for(int k=0;k<12;++k) {
+                        if(std::fabs(render[i*12+k]-saved[i*12+k])>=.04f) std::fprintf(stderr,"attachment game=%d full=%d count=%d step=%d eye=%d joint=%d element=%d got=%f want=%f\n",game,int(fullBody),count,step,eye,mapping[i],k,render[i*12+k],saved[i*12+k]);
+                        Check(std::fabs(render[i*12+k]-saved[i*12+k])<.04f,
                         "hand attachments share the body's continuous arm pose");
+                    }
             }
         }
         // Mount recovery must not turn the next straight-up jump into floating hands.
@@ -183,9 +186,11 @@ void TestJumpArms() {
             const auto turn=firstperson::RotationMatrix(firstperson::AxisRotation({1,0,0},1.f));
             for(auto& f:chain) {f.origin=Add(initial[0].origin,Transform(turn,Sub(f.origin,initial[0].origin)));f.origin.z+=180;f.basis=turn;}
         }
+        const motiongun::Vec shoulder=chain[0].origin;
         Check(history.Apply(item,step,step/90.,step>=1 && step<=40,true,reference,chain),"jump recovery accepts render sample");
-        if(step) for(int j=0;j<3;++j) Check(firstperson::Length(Sub(chain[j].origin,previous[j].origin))<90,
-            "landing reconciles shoulders gradually");
+        Check(firstperson::Length(Sub(chain[0].origin,shoulder))<.01f,"jump recovery cannot detach a shoulder from the live torso");
+        if(step) for(int j=1;j<3;++j) Check(firstperson::Length(Sub(Sub(chain[j].origin,chain[0].origin),Sub(previous[j].origin,previous[0].origin)))<90,
+            "landing blends arm directions smoothly relative to the attached shoulder");
         for(int j=1;j<3;++j) Check(std::fabs(firstperson::Length(Sub(chain[j].origin,chain[j-1].origin))-
             firstperson::Length(Sub(initial[j].origin,initial[j-1].origin)))<.01f,"landing recovery preserves bone lengths");
         if(step==64) Check(!history.current.recovering && std::fabs(chain[0].origin.z-initial[0].origin.z-180)<.01f,

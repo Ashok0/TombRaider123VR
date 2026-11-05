@@ -57,6 +57,18 @@ void TestRemainingParity() {
             jumpDrawBits=0;Detour_DrawCreatureHD(item,0);
             Check((jumpDrawBits&0xffu)==0xffu,"body returns when recovery and hold finish");
         }
+        for(int state:{10,30,31,75,76,77,78,79,82,83}) {
+            if(state>=75 && game!=3) continue;
+            Field<int16_t>(off::item_anim_state)=int16_t(state);
+            Field<uint32_t>(off::item_mesh_bits)=0x7fff;
+            g_meshOverride=false;g_bodyVisibility.Update(item,AppFlag(drva::app_off::level),TurnTime(),true,false,true);
+            Check(FirstPersonBodyMask(item)==ArmMeshBits,"hanging selects arms-only rendering to conceal the body interior");
+            SetMeshVisibility(true,false,false,FirstPersonBodyMask(item)==ArmMeshBits,false);
+            Check(Field<uint32_t>(off::item_mesh_bits)==ArmMeshBits,"classic hanging retains complete arms while hiding torso legs and head");
+            jumpDrawBits=0;Detour_DrawCreatureHD(item,0);
+            Check((jumpDrawBits&ArmMeshBits)!=0 && !(jumpDrawBits&~ArmMeshBits),"HD hanging retains arms without revealing any body or head meshes");
+            SetMeshVisibility(false,false);
+        }
         for(int state:{71,80,81,84,85,86,89,90}) {
             Field<int16_t>(off::item_anim_state)=int16_t(state);g_bodyVisibility={};
             Field<int16_t>(off::item_goal_state)=int16_t(state);

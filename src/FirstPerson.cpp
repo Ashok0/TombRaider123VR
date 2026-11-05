@@ -20,6 +20,7 @@
 #include "FirstPersonIK.h"
 #include "BodyFollower.h"
 #include "GroundTorso.h"
+#include "TorsoClearance.h"
 #include "ClassicBodyRender.h"
 #include "PistolAnimationBlend.h"
 #include "PhysicalHolster.h"
@@ -428,6 +429,8 @@ firstperson::BodySizeCalibration g_bodySize;
 firstperson::AutoBodyCalibration g_autoBodyCalibration;
 firstperson::TorsoPoseFilter g_torsoPose;
 firstperson::GroundTorso g_groundTorso;
+firstperson::TorsoClearance g_torsoClearance;
+firstperson::TorsoSurface g_torsoSurface;
 firstperson::GroundGaitReference g_groundGait;
 int g_groundGaitObject=-1;
 bool g_bodyLanding=false;
@@ -454,6 +457,8 @@ firstperson::BodyFollowSettings BodyFollowSettings() {
     s.followSpeed=Cfg().firstPersonBodyFollowSpeedMetres;return s;
 }
 void ResetBodyFollower() {
+    g_torsoSurface.Reset();
+    g_torsoClearance.Reset();
     g_groundTorso.Reset();
     for(auto& arm:g_jumpArms) arm.Reset();
     g_mountCamera.Reset();
@@ -898,7 +903,8 @@ bool FlareIKReady();
 
 void SetMeshVisibility(bool hideHead, bool hideRoll,
                        bool hideCrouch = false, bool ledgeArms = false, bool hideArms = false) {
-    if (MotionReady() || UnarmedIKReady()) hideCrouch=ledgeArms=hideArms=false;
+    // Tracked hands keep their arms, but must not reveal the hanging torso.
+    if (MotionReady() || UnarmedIKReady()) hideCrouch=hideArms=false;
     if (!g_boundDll || !g_boundBase) return;
     auto* item = *Ptr<uint8_t*>(g_boundDll->laraItem);
     if (!item) {
@@ -2297,12 +2303,14 @@ bool BlendSidearmPose(uint8_t* item,motiongun::Frame (&pose)[15]) {
 bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     using namespace motiongun;
     if(!FullBodyIKReady()) {
+        g_torsoClearance.Reset();
         g_bodyFollower.Reset();g_torsoPose.Reset();g_groundGait.Reset();g_bodyLanding=false; // Arm-only fallback owns its animation blend.
         return false;
     }
     if(count<15 || count>32) return false;
     const bool preparingJump=StandingJumpPreparation(item);
     if(IsNativeAirborneBodyState(item) && !preparingJump) {
+        g_torsoClearance.Reset();
         // Airborne feet must follow this frame's native animation. Standing
         // body fitting and mount-recovery filtering can otherwise pull them
         // toward a headset-relative pose or ease them out over several frames.
@@ -2464,7 +2472,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         if(joint==14 && g_bodyFollower.valid) {
             if(mainBody && (g_bodySizeObject!=object ||
                (g_bodySize.valid && std::fabs(g_bodySize.units-scale)>.01f))) {
-                g_bodySize.Reset();g_bodySizeObject=object;
+                g_bodySize.Reset();g_bodySizeObject=object;g_groundTorso.Reset();
             }
             // Remove only physical height displacement from the eye. The
             // comfortable scene-camera height stays fixed during calibration.
@@ -2474,8 +2482,18 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
                std::fabs(VR().FirstPersonHeightDrop())<.06f &&
                g_bodySize.Capture(native,anchorInPalette,
                    anchorInPalette.y+headDelta.y-VR().FirstPersonVerticalOffset()*scale,scale)) {
-                g_torsoPose.Reset();
+                g_torsoPose.Reset();g_groundTorso.Reset();
                 LogF("firstperson: standing body scale=%.3f (eye/floor fit; fixed until recenter or model change)",g_bodySize.factor);
+            }
+            if(mainBody && Cfg().firstPersonBodyScale==0 && g_bodySize.valid && !g_bodySize.torsoFitted &&
+               g_torsoSurface.valid && g_torsoSurface.owner==obj && state==2 && CanWalk(item) &&
+               !UseLandingCamera(item) && !g_autoBodyCalibration.pending && !g_stanceEye.transition &&
+               std::fabs(VR().FirstPersonHeightDrop())<.06f &&
+               g_bodySize.FitTorso(native,g_torsoSurface.low,g_torsoSurface.high,
+                   eye.y-cameraOffset.y-VR().FirstPersonVerticalOffset()*scale)) {
+                g_torsoPose.Reset();g_groundTorso.Reset();g_torsoClearance.Reset();
+                LogF("firstperson: upright torso fit scale=%.3f fixed eye reserve=%.1fcm",
+                    g_bodySize.factor,g_bodySize.eyeGap*100/scale);
             }
             const float bodyScale=Cfg().firstPersonBodyScale>0 ? Cfg().firstPersonBodyScale :
                 g_bodySize.valid ? g_bodySize.factor : 1.f;
@@ -2487,10 +2505,15 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             const bool grounded=CanFitStandingBody(item) || CanUseCrouchCamera(item);
             const bool standing=ordinaryLanding || preparingJump || ((state==2 || state==12) && !UseLandingCamera(item));
             const float upright=standing ? firstperson::StandingPostureWeight(VR().FirstPersonPostureDrop()) : 0;
+            // The eyes lower around the neck while looking down. The standing
+            // leg constraint already rejects this as crouch; moving and bent
+            // poses must use the same posture height without moving the view.
             if(!firstperson::SolveFollowingBody(sized,sizedAnchor,Add(anchorInPalette,headDelta),
                 locomotion::Wrap(heading-nativeHeading),headRotation,forward,scale,rootOffset,
                 firstperson::BodyChestTwist(locomotion::Wrap(headYaw-heading),g_bodyFollower.supportedHands),
-                grounded,g_bodyFollower.phase,standing ? 0.f : g_bodyFollower.stepWeight,posed,upright)) return false;
+                grounded,g_bodyFollower.phase,standing ? 0.f : g_bodyFollower.stepWeight,posed,upright,
+                (Cfg().firstPersonBodyScale==0 ? g_bodySize.eyeGap : 0.f)-
+                std::max(0.f,VR().FirstPersonHeightDrop()-VR().FirstPersonPostureDrop())*scale)) return false;
         } else if(!firstperson::SolveBodyAtEye(native,joint,anchorInPalette,Add(anchorInPalette,headDelta),
             locomotion::Wrap(heading-nativeHeading),headRotation,forward,posed)) return false;
     }
@@ -2514,12 +2537,19 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         quiet,VR().FirstPersonPostureDrop(),contacts)) return false;
     for(int j=0;j<15;++j) { posed[j]=filtered[j];posed[j].origin=Scale(filtered[j].origin,scale); }
     if(Cfg().firstPersonMovementStabilization && g_groundEye.valid && CanFitStandingBody(item) &&
-       !g_groundTorso.Apply(obj,posed,body,Sub(eye,cameraOffset),scale,VR().FirstPersonPostureDrop())) return false;
+       !g_groundTorso.Apply(obj,posed,body,Sub(eye,cameraOffset),scale,VR().FirstPersonPostureDrop(),true)) return false;
     // Offset the visible body after posture filtering, before exact hand IK.
     // Camera, collision, calibration and the native physics palette stay fixed.
     const auto meshOffset=BodyMeshOffset(item);
     const auto placement=Add(FixedBodyPlacement(item,posed[0].origin,cameraOffset),{meshOffset.x,0,meshOffset.z});
     for(auto& joint:posed) joint.origin=Add(joint.origin,placement);
+    // Resolve torso/headset proximity after the configured body offset, while
+    // the calibrated hips and planted feet are already final. Shoulders follow
+    // the same rigid correction; exact tracked wrists are solved below.
+    if(!grip && !landing && Cfg().firstPersonMovementStabilization && g_groundEye.valid && CanFitStandingBody(item)) {
+        if(!g_torsoClearance.Apply(obj,posed,bind,Sub(eye,cameraOffset),heading,scale,
+            VR().PoseSerial(),TurnTime(),mainBody,&g_torsoSurface)) return false;
+    } else if(mainBody) g_torsoClearance.Reset();
     static uint64_t nextStanceLog=0;
     if(g_bodySkinScope && Cfg().firstPersonDriftLog && GetTickCount64()>=nextStanceLog &&
        (*reinterpret_cast<const uint32_t*>(item+off::item_mesh_bits)&0x49)==0x49) {
@@ -2529,6 +2559,8 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         const auto chestLocal=firstperson::YawVector(Scale(Sub(posed[7].origin,eyeInPalette),100/scale),-heading);
         LogF("firstperson: fixed body state=%d offset=%.0fcm locked=%d hip=(%.2f,%.2f,%.2f)cm chest=(%.2f,%.2f,%.2f)cm",
             state,Cfg().firstPersonBodyForwardCm,g_groundTorso.valid,hipLocal.x,hipLocal.y,hipLocal.z,chestLocal.x,chestLocal.y,chestLocal.z);
+        LogF("firstperson: torso clearance measured=%d bend=%.2fdeg before=%.3f after=%.3f (clear>=1)",
+            g_torsoClearance.measured,g_torsoClearance.angle*57.2957795f,g_torsoClearance.before,g_torsoClearance.after);
         LogF("firstperson: body stance state=%d posture=%.3fm idle=%d recovery=%d hands=%d planted=%d follow=%.2f gait=%.2f knee-bend=(%.1f,%.1f)deg",
             state,VR().FirstPersonPostureDrop(),quiet,g_torsoPose.recovering,g_bodyFollower.supportedHands,g_torsoPose.planted,g_bodyFollower.stepWeight,
             quiet ? 0.f : g_bodyFollower.stepWeight,
@@ -4176,7 +4208,7 @@ void UpdateLocomotion(PHD_3DPOS& pose) {
             {body.x, bodyY, body.z}, g_heading.base,
             {float(pose.x_pos), float(pose.y_pos), float(pose.z_pos)},
             Radians(prev.y_rot)+Wrap(Radians(pos.y_rot)-Radians(prev.y_rot))*(frac/256.f),
-            !CanWalk(item) && !StandingJumpPreparation(item));
+            !CanWalk(item) && !StandingJumpPreparation(item),float(Cfg().firstPersonAnchorX));
         pose.x_pos = static_cast<int32_t>(std::lround(eye.x));
         pose.y_pos = static_cast<int32_t>(std::lround(eye.y));
         pose.z_pos = static_cast<int32_t>(std::lround(eye.z));
@@ -4626,7 +4658,7 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
                           UseLandingCamera(item) || locomotion::IsJumpOrFallState(state)),
                           g_active && IsRollState(item),
                           g_active && IsCrouchState(item),
-                          g_active && locomotion::IsLedgeArmsOnlyState(state,BoundGame()),
+                          g_active && FirstPersonBodyMask(item)==firstperson::ArmMeshBits,
                           HideUnarmedArms(item));
         // One line per jump distinguishes missed VR frames from a camera that
         // advances in coarse vertical steps. It also runs in third person.
@@ -5192,6 +5224,34 @@ const float* FirstPersonNativeBodySkin() {
         ? g_bodySkinPalette : nullptr;
 }
 
+// Measure only the first-person main body's actual torso palette slots.
+bool FirstPersonTorsoMeasureInfo(float inverse[12],uint64_t& mask,bool& measured) {
+    if(!g_active || !g_bodySkinScope || !g_bodySkinReady || g_renderArm>=0 ||
+       !Cfg().firstPersonFullBodyIK || !g_headingItem || !g_boundDll ||
+       DrawingNativeShadow() || g_transitionHand>=0) return false;
+    const int object=*reinterpret_cast<const int16_t*>(g_headingItem+off::item_object_number);
+    if(object<0) return false;
+    const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
+    const auto* geom=obj+off::object_geom;
+    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    if(bones<0 || bones>32) return false;
+    const auto* mapping=bones ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
+    const auto* poses=bones ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
+    if(bones && (!mapping || !poses)) return false;
+    motiongun::Frame bind{},inv{};
+    if(!ReadIKBind(obj,bones ? bones : 15,bones,mapping,poses,7,bind) || !motiongun::Inverse(bind,inv)) return false;
+    motiongun::WriteRows(inv,inverse);
+    mask=firstperson::SkinJointMask(1u<<7,mapping,bones ? bones : 15);
+    if(g_torsoSurface.owner!=obj) { g_torsoSurface.Reset();g_torsoSurface.owner=obj; }
+    measured=g_torsoSurface.valid;return mask!=0;
+}
+bool FirstPersonTorsoBufferKnown(unsigned buffer) { return g_torsoSurface.Known(buffer); }
+void FirstPersonTorsoMeasure(unsigned buffer,const float low[3],const float high[3],unsigned vertices) {
+    g_torsoSurface.Add(g_torsoSurface.owner,buffer,{low[0],low[1],low[2]},{high[0],high[1],high[2]},vertices);
+    if(vertices>=8) LogF("firstperson: measured torso buffer=%u vertices=%u local bounds=(%.1f,%.1f,%.1f)..(%.1f,%.1f,%.1f)",
+        buffer,vertices,low[0],low[1],low[2],high[0],high[1],high[2]);
+}
+
 bool FirstPersonBodyClearance(float out[4],uint64_t& mask) {
     std::fill(out,out+4,0.f);mask=0;
     if(!g_active || !g_scenePoseValid || !g_bodySkinScope || !g_bodySkinReady ||
@@ -5212,7 +5272,10 @@ bool FirstPersonBodyClearance(float out[4],uint64_t& mask) {
     const motiongun::Vec centre{g_scenePose.x_pos+view.x-camera.x,
         g_scenePose.y_pos+VR().FirstPersonVerticalOffset()*units-camera.y,g_scenePose.z_pos+view.z-camera.z};
     if(!firstperson::Finite({firstperson::IdentityBasis(),centre}) || !std::isfinite(units) || units<=1) return false;
-    out[0]=centre.x;out[1]=centre.y;out[2]=centre.z;out[3]=units*.20f;
+    // With pose-based clearance, retain only a small last-resort near-eye
+    // trim. The previous 20 cm cutout would remove the corrected torso again.
+    const float radius=Cfg().firstPersonFullBodyIK && g_torsoClearance.valid ? .03f : .20f;
+    out[0]=centre.x;out[1]=centre.y;out[2]=centre.z;out[3]=units*radius;
     mask=firstperson::SkinJointMask(0x40ffu,mapping,bones>0 ? bones : 15);
     return true;
 }

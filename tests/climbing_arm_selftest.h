@@ -64,7 +64,7 @@ void TestClimbingArms() {
             Field<int16_t>(off::item_anim_state)=Field<int16_t>(off::item_goal_state)=int16_t(state);
             Check(FullBodyGripState(item) && FullBodyIKReady(),"every ledge and TR3 monkey movement state retains grip IK");
             Check(FirstPersonBodyMask(item)==(locomotion::IsLedgeMountState(state,game) ? HandMeshBits : ArmMeshBits),
-                "mounts show hands only; monkey traversal retains arms without a torso flash");
+                "mounts retain their existing mask; hanging and monkey traversal show only the arms");
             for(V headOffset:{V{0,0,0},{.35f,.2f,-.3f},{-.35f,-.2f,.3f}}) {
                 testViewRight=headOffset.x;testViewRise=headOffset.y;testViewForward=headOffset.z;
                 uint8_t savedItem[sizeof(item)]{};std::memcpy(savedItem,item,sizeof(item));

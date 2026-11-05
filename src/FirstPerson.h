@@ -54,6 +54,9 @@ const float* FirstPersonHandSkin(int& wristJoint);
 const float* FirstPersonNativeBodySkin();
 const float* FirstPersonBodySkin(uint32_t& visibleJoints);
 bool FirstPersonBodyClearance(float out[4],uint64_t& mask);
+bool FirstPersonTorsoMeasureInfo(float inverse[12],uint64_t& mask,bool& measured);
+bool FirstPersonTorsoBufferKnown(unsigned buffer);
+void FirstPersonTorsoMeasure(unsigned buffer,const float low[3],const float high[3],unsigned vertices);
 uint32_t FirstPersonBodyWristSeamMask();
 // Complete tracked light-pass palette before native attachment masking.
 const float* FirstPersonShadowSkin(uint32_t& visibleJoints,uint32_t& wristJoints);

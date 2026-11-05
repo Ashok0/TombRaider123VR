@@ -1,9 +1,48 @@
 ## Tomb Raider I-III Remastered VR Mod
 
+Automatic body sizing also checks the visible collar with the legs fully
+extended. It targets 25 cm of room below the standing eye position, reducing
+the rendered body uniformly by at most 15% from its initial height fit. This
+keeps the standing torso lower while preserving proportions and floor contact.
+The fit stays fixed until recentering or a model change; looking down does not
+repeatedly resize Lara. Camera height and controller targets are unchanged.
+An explicit `FirstPersonBodyScale` value bypasses this automatic refinement.
+Looking down uses the same neck-arc compensation while standing, running and
+crouching, so the moving torso does not sink by the headset's neck-rotation arc.
+Real crouching still lowers the body.
+
+Full-body IK measures the rendered torso and checks both eye clearance and the
+short space below the eyes after applying Body Position. A bounded upper-torso
+bend (up to 12 degrees) addresses chest clipping as the legs straighten, preserving
+hip height and planted feet. Shoulders follow the torso and hands solve back to
+the controllers. Correction keeps up with the rising torso and eases back when
+clear. Extreme leaning can exceed the limit; the skeleton-based guard is used
+until mesh measurements are available. The emergency near-eye trim remains
+3 cm while correction is active. No opaque caps or replacement surfaces are drawn.
+
+Chest physics compares root and torso directions in the same render frame,
+preventing camera orientation from reversing the front/back deformation region.
+Existing spring strength and damping settings are preserved.
+
 Native stereoscopic 3D with 6DOF head tracking for *Tomb Raider I-III Remastered*
 (`tomb123.exe`), covering all three games.
 
 ## Recent updates
+
+### Connected arms and hanging visibility (2026-11-04)
+
+In TR1-3 first person, tracked arms now keep their shoulders attached to the
+rendered torso, including during jump and landing smoothing. Hands and weapons
+retain their controller positions and orientations. Reachable poses retain their
+normal proportions; reaching beyond Lara's arm length extends the arm bones only
+as required, preserving mesh thickness and hand/gun size. Close reaches fold
+smoothly, and holster transitions preserve the connected arm shape.
+
+Ledge hangs, shimmies and supported monkey-bar traversal use arms-only rendering
+again: the camera-clearance cutout cannot seal the body's exposed interior.
+The connected-arm fix remains active, and native grip contacts and climbing
+physics are unchanged. Existing head hiding, mount/crouch restrictions and
+somersault hiding remain. Changes are visual only; no INI reset is required.
 
 ### Jump body centering after VR turns (2026-11-04)
 
