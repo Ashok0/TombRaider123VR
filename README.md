@@ -12,6 +12,25 @@ Straight-up jumps also keep the calibrated upright torso orientation through
 ascent and descent, matching forward jumps so the open neck cannot tip toward
 the eyes. The camera, native jump arc, leg motion and tracked wrists are preserved.
 
+When both motion controllers stay in the same tracked positions, Lara's
+horizontal body position and physical facing are held while you move or turn
+your head. The view and controller hands remain fully tracked. Small independent controller drift does not release the hold. Coordinated
+head and both-controller travel of roughly 2.5 cm, or a corroborated physical
+turn, releases it; a lower continuation threshold preserves slow movement.
+After 120 ms without that movement the body holds again.
+Both controllers must travel together by comparable amounts, and physical
+turns must rotate the line between them along with the headset. Unrelated
+hand gestures and sideways head glances do not count as body movement.
+The movement detector refreshes after unrelated motion so old hand drift
+cannot later be mistaken for a step.
+Physical movement carries only the detected travel; it does not pull the body
+across an accumulated head lean. While held, horizontal posture and chest
+clearance corrections also stay anchored, so looking down and around Lara
+does not make the torso dodge your head. Vertical crouching and tracked hand IK
+remain active.
+Stick locomotion/turning still works. Tracking loss, recentering and game changes
+clear the hold. Native jumps and vertical crouching remain available.
+
 Physical turns use coordinated headset and both-hand movement to turn the body
 around the same eye-relative pivot as stick turns. This keeps the mesh closer to
 your facing when you turn your whole body, while retaining head-turn freedom for
