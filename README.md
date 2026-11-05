@@ -1,5 +1,17 @@
 ## Tomb Raider I-III Remastered VR Mod
 
+Ordinary jumps clear any leftover body-hiding delay from an earlier landing or
+ledge transition, preventing the torso from suddenly reappearing during flight.
+The reaching animation keeps the same stabilized jump eye until Lara catches
+the ledge. Forward, reaching and straight-up jumps retain the calibrated mesh
+size through the contact frame where native collision clears gravity, avoiding
+a brief switch to the larger native mesh. Temporary controller-tracking loss or
+a hands-busy flag also keeps the airborne torso fit and its small near-eye trim;
+hand tracking resumes when available. Hanging still hides the torso.
+Straight-up jumps also keep the calibrated upright torso orientation through
+ascent and descent, matching forward jumps so the open neck cannot tip toward
+the eyes. The camera, native jump arc, leg motion and tracked wrists are preserved.
+
 Physical turns use coordinated headset and both-hand movement to turn the body
 around the same eye-relative pivot as stick turns. This keeps the mesh closer to
 your facing when you turn your whole body, while retaining head-turn freedom for

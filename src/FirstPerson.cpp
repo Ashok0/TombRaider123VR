@@ -558,11 +558,15 @@ bool CanFitStandingBody(const uint8_t* item) {
 // This permits horizontal render placement only, not grounded IK or dragging
 // Lara's airborne collision root toward the headset.
 bool CanFitAirborneBody(const uint8_t* item) {
-    return g_active && g_haveHeading &&
-        Cfg().firstPersonMovementStabilization && Cfg().positionalTracking &&
-        Cfg().firstPersonHeadTranslation && VR().poseValid() && g_groundEye.valid && GroundBodyAvailable(item) &&
-        (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8u) &&
-        locomotion::IsJumpOrFallState(*reinterpret_cast<const int16_t*>(item+off::item_anim_state));
+    if(!g_active || !g_haveHeading || !Cfg().firstPersonMovementStabilization ||
+       !Cfg().positionalTracking || !Cfg().firstPersonHeadTranslation || !VR().poseValid() ||
+       !g_groundEye.valid || !GroundBodyAvailable(item)) return false;
+    const int state=*reinterpret_cast<const int16_t*>(item+off::item_anim_state);
+    // Keep the fitted mesh until native collision replaces the jump clip,
+    // including the frame where landing/contact has already cleared gravity.
+    if(state==3 || state==9 || state==28) return true;
+    return (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8u) &&
+        locomotion::IsJumpOrFallState(state);
 }
 
 bool IsLadder(const uint8_t* item) {
@@ -992,7 +996,8 @@ uint32_t FirstPersonBodyMask(const uint8_t* item) {
     const int state=*reinterpret_cast<const int16_t*>(item+off::item_anim_state);
     const auto mask=g_bodyVisibility.Update(item,AppFlag(drva::app_off::level),TurnTime(),
         locomotion::IsLedgeArmsOnlyState(state,BoundGame()),UseLandingCamera(item),
-        g_mountBodyTransition.active || g_torsoPose.recovering || g_mountCamera.active);
+        g_mountBodyTransition.active || g_torsoPose.recovering || g_mountCamera.active,
+        CanFitAirborneBody(item) && (state==3 || state==9 || state==15 || state==28));
     return IsHandsOnlyBodyState(item) || firstperson::TraversalTransitionHandsOnly(state,BoundGame(),mask)
         ? firstperson::HandMeshBits : mask;
 }
@@ -1850,6 +1855,7 @@ bool TrackedControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& c
     return motiongun::Inverse(out,inverse);
 }
 
+
 bool BuildControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& controller) {
     motiongun::Vec local{};
     if (!TrackedControllerWrist(hand,out,controller,&local)) return false;
@@ -2324,9 +2330,12 @@ bool FitAirborneVisualBody(uint8_t* item,float* joints,int count) {
     const float size=AirborneBodyScale(item);
     const bool measured=g_torsoSurface.valid && g_torsoSurface.owner==obj;
     const int state=*reinterpret_cast<const int16_t*>(item+off::item_anim_state);
-    const bool forwardReference=(state==3 || state==9) && g_groundTorso.valid && g_groundTorso.owner==obj &&
+    // Vertical takeoff/ascent/descent can bow the collar toward the eye too.
+    // Share the forward-jump torso reference; grounded compression stays on
+    // the existing standing solver and hand/leg animation remains independent.
+    const bool uprightJumpReference=(state==3 || state==9 || state==15 || state==28) && g_groundTorso.valid && g_groundTorso.owner==obj &&
         std::fabs(g_groundTorso.units-LiveWorldUnitsPerMetre())<.01f;
-    if(size==1.f && !measured && !forwardReference) { g_torsoClearance.Reset();return true; }
+    if(size==1.f && !measured && !uprightJumpReference) { g_torsoClearance.Reset();return true; }
     Frame native[15]{},posed[15]{},bind[15]{},correction[15]{};
     for(int j=0;j<15;++j) {
         if(!ReadIKJoint(obj,joints,count,bones,mapping,poses,j,native[j]) ||
@@ -2344,7 +2353,7 @@ bool FitAirborneVisualBody(uint8_t* item,float* joints,int count) {
         posed[j]=native[j];posed[j].origin=Add(Add(pivot,Scale(Sub(native[j].origin,pivot),size)),meshOffset);
         for(auto& row:posed[j].basis.r) for(auto& value:row) value*=size;
     }
-    if(forwardReference) {
+    if(uprightJumpReference) {
         const float nativeYaw=locomotion::Radians(previous.y_rot)+firstperson::BodyAngle(
             locomotion::Radians(current.y_rot)-locomotion::Radians(previous.y_rot))*fraction;
         const auto yaw=firstperson::RotationMatrix(firstperson::AxisRotation({0,1,0},nativeYaw));
@@ -2376,7 +2385,12 @@ bool FitAirborneVisualBody(uint8_t* item,float* joints,int count) {
 
 bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     using namespace motiongun;
-    if(!FullBodyIKReady()) {
+    // Calibrated airborne torso fitting needs the HMD, not two valid hands.
+    // Losing a controller (or entering hands-busy reach) must not replace the
+    // fitted torso with native size or switch its near-eye trim to 20 cm.
+    const bool airborneFit=Cfg().firstPersonFullBodyIK && !ControllerTrackingBlockedReason() && Gate() &&
+        CanFitAirborneBody(item);
+    if(!FullBodyIKReady() && !airborneFit) {
         g_torsoClearance.Reset();
         g_bodyFollower.Reset();g_torsoPose.Reset();g_groundGait.Reset();g_bodyLanding=false; // Arm-only fallback owns its animation blend.
         return false;
@@ -4251,10 +4265,10 @@ void UpdateLocomotion(PHD_3DPOS& pose) {
         VR().PivotHeadFloorOffset(turn);
     }
     const bool crouch=CanUseCrouchCamera(item);
-    if (Cfg().firstPersonMovementStabilization && (state==3 || (state>=25 && state<=28)) &&
+    if (Cfg().firstPersonMovementStabilization && (state==3 || state==9 || (state>=25 && state<=28)) &&
         LaraWaterStatus()==0 && g_groundEye.valid) {
         // Keep the calibrated eye through takeoff and the whole ordinary jump,
-        // including forward/up jumps. Their interpolated neck can still carry
+        // including the reach before ledge contact. Their interpolated neck can still carry
         // the crouched takeoff pose after the state becomes airborne. Follow
         // the collision arc, as for TR4/5's directional jumps; HMD motion is
         // applied separately, without filtering native ascent or descent.

@@ -388,6 +388,7 @@ void TestResponsiveEntry() {
 #include "torso_clearance_selftest.h"
 
 int main() {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     TestJumpArms();TestConnectedArmMath();
     TestBodyPosition();
     TestTorsoClearance();
