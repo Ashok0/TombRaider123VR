@@ -1,5 +1,12 @@
 ## Tomb Raider I-III Remastered VR Mod
 
+Physical turns use coordinated headset and both-hand movement to turn the body
+around the same eye-relative pivot as stick turns. This keeps the mesh closer to
+your facing when you turn your whole body, while retaining head-turn freedom for
+looking around. Hand gestures alone do not turn the body. Without reliable
+matching hand movement, the usual head-turn slack remains; this is an inference,
+not waist tracking. `FirstPersonBodyHandYawWeight=0` disables this assistance.
+
 Automatic body sizing also checks the visible collar with the legs fully
 extended. It targets 25 cm of room below the standing eye position, reducing
 the rendered body uniformly by at most 15% from its initial height fit. This
@@ -14,6 +21,9 @@ Ordinary jumps retain that calibrated visual size and the measured torso
 clearance check. Native airborne leg poses scale with the body instead of
 switching back to the larger mesh; standing foot planting stays off in flight.
 Tracked hands remain connected, and the camera and gameplay jump path are unchanged.
+Forward and reaching jumps keep the calibrated upright torso orientation to
+avoid exposing the open collar; the hips and legs retain their native jump
+animation. First-person head hiding also keeps the braid hidden during jumps.
 
 Full-body IK measures the rendered torso and checks both eye clearance and the
 short space below the eyes after applying Body Position. A bounded upper-torso
