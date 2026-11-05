@@ -3040,6 +3040,7 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
                     if(!UnarmedIKReady()) for(auto& arm:g_jumpArms) arm.Reset();
                     if(!solved && (MotionReady() || UnarmedIKReady())) solved=ApplyArmIK(item,g_bodyRenderPalette,count);
                     if(!solved) stabilization::OffsetBodyPalette(g_bodyRenderPalette,count,BodyMeshOffset(item));
+                    firstperson::StabilizeHiddenNeck(g_bodyRenderPalette,count,mapping,g_bodySkinMask);
                     if(solved) {
                         ++g_armIKSolved;
                         if(g_pistolBodyScope) PistolBodyArmPose(item,g_bodyRenderPalette,count,pass,true);

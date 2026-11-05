@@ -1,3 +1,19 @@
+// Independent contract for the restored rigid arm solve: exact lengths and
+// the minimum shoulder displacement required by the reachable annulus.
+void CheckRigidTrackedReach(const tr::motiongun::Frame (&native)[3],const tr::motiongun::Frame (&posed)[3]) {
+    using namespace tr::motiongun;
+    const float a=tr::firstperson::Length(Sub(native[1].origin,native[0].origin));
+    const float b=tr::firstperson::Length(Sub(native[2].origin,native[1].origin));
+    const float distance=tr::firstperson::Length(Sub(posed[2].origin,native[0].origin));
+    const float margin=std::min(a,b)*.001f;
+    const float excess=std::fabs(distance-std::clamp(distance,std::fabs(a-b)+margin,a+b-margin));
+    Check(std::fabs(tr::firstperson::Length(Sub(posed[1].origin,posed[0].origin))-a)<.1f &&
+          std::fabs(tr::firstperson::Length(Sub(posed[2].origin,posed[1].origin))-b)<.1f,
+          "tracked arm keeps fixed upper and lower lengths at all reaches");
+    Check(std::fabs(tr::firstperson::Length(Sub(posed[0].origin,native[0].origin))-excess)<.1f,
+          "shoulder moves only by the unreachable excess, remaining anchored within reach");
+}
+
 // Exercise TR1-3's actual render hooks through takeoff, flight and touchdown.
 namespace {
 void TestBodyPosition() {
@@ -98,8 +114,13 @@ void TestJumpArms() {
                     if(step==0 && eye==0) baseline[j]=actual;
                     if(state==28 && (j==8 || j==11)) {
                         auto shoulder=Multiply(ReadRows(ikNative+i*12),bind[j]);shoulder.origin=Add(shoulder.origin,camera);
-                        Check(firstperson::Length(Sub(actual.origin,shoulder.origin))<.1f,
-                              "jump shoulders remain attached to the currently rendered torso in both eyes");
+                        Frame inverse{};Inverse(shoulder,inverse);
+                        const auto change=Multiply(actual,inverse);
+                        for(int r=0;r<3;++r) for(int c=0;c<3;++c) {
+                            float dot=0;for(int k=0;k<3;++k) dot+=change.basis.r[k][r]*change.basis.r[k][c];
+                            Check(std::fabs(dot-(r==c?1.f:0.f))<.003f,
+                                  "jump shoulder adjustment retains rigid arm geometry in both eyes");
+                        }
                     }
                     if(state==28 && j<8) Check(!std::memcmp(render+i*12,ikNative+i*12,12*sizeof(float)),
                                               "native airborne torso and legs remain animated");

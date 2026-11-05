@@ -105,6 +105,9 @@ void TestGaitArmStability() {
             float repeated[384];std::memcpy(repeated,g_bodyRenderPalette,sizeof(repeated));Detour_GetJoints(item);
             for(int i=0;i<count*12;++i) Check(std::fabs(repeated[i]-g_bodyRenderPalette[i])<.001f,"stereo redraw cannot advance upper-body reference");
         }
+        // A visible head still follows tracking. Hidden head weights now belong
+        // to the collar and deliberately follow the fitted chest instead.
+        Field<uint32_t>(off::item_mesh_bits)|=firstperson::HeadMeshBit;
         testControllerOffset[1].x+=.07f;testViewRight=.15f;draw();
         Frame target{};Basis controller{};Check(BuildControllerWrist(1,target,controller),"gait hand target remains live");
         const motiongun::Vec camera{float(Ptr<int32_t>(dll.w2vMatrix)[3]),0,float(Ptr<int32_t>(dll.w2vMatrix)[11])};

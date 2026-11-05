@@ -45,16 +45,20 @@ Native stereoscopic 3D with 6DOF head tracking for *Tomb Raider I-III Remastered
 
 ### Connected arms and hanging visibility (2026-11-04)
 
-In TR1-3 first person, tracked arms now keep their shoulders attached to the
-rendered torso, including during jump and landing smoothing. Hands and weapons
-retain their controller positions and orientations. Reachable poses retain their
-normal proportions; reaching beyond Lara's arm length extends the arm bones only
-as required, preserving mesh thickness and hand/gun size. Close reaches fold
-smoothly, and holster transitions preserve the connected arm shape.
+In TR1-3 first person, tracked arms preserve upper-arm and forearm lengths.
+Reachable poses keep the shoulder anchored; outside Lara's natural reach, the
+visual shoulder moves by only the required excess while the wrist remains on the
+controller. Extreme reaches can expose a shoulder seam. This restores the earlier
+rigid-arm compromise instead of stretching arm bones to keep the shoulder pinned.
+Holster transitions and native climbing contacts retain their existing behavior.
+
+With the head hidden, shared collar vertices follow the final chest pose during
+crouch recovery. Only the rendered palette changes: camera tracking, torso
+fitting, native shadows and the chest-physics input remain unchanged.
 
 Ledge hangs, shimmies and supported monkey-bar traversal use arms-only rendering
 again: the camera-clearance cutout cannot seal the body's exposed interior.
-The connected-arm fix remains active, and native grip contacts and climbing
+Native grip contacts and climbing
 physics are unchanged. Existing head hiding, mount/crouch restrictions and
 somersault hiding remain. Changes are visual only; no INI reset is required.
 
