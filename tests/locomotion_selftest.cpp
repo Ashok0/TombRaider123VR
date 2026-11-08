@@ -14,7 +14,10 @@
 #include "../src/VRSystem.h"
 #include "../src/InlineHook.h"
 #undef private
+#include "../tools/TrackingTestClock.h"
+#define QueryPerformanceCounter trackingtest::Counter
 #include "../src/FirstPerson.cpp"
+#undef QueryPerformanceCounter
 #include "../src/Gamepad.cpp"
 
 namespace tr {
