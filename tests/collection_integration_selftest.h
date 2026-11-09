@@ -51,7 +51,11 @@ void TestRoomscaleLedge() {
         trackingtest::Clock stepClock;
         for(int i=1;i<=20;++i) {
             const float t=i/20.f,angle=.3f*t;
-            testHeadYaw=angle;testViewRight=.15f*std::sin(angle)+travel.x*t;
+            testHeadYaw=angle;
+            // Keep raw HMD orientation consistent with the yaw accessor.
+            testVR.m_rawHeadPose.m[0][0]=testVR.m_rawHeadPose.m[2][2]=std::cos(angle);
+            testVR.m_rawHeadPose.m[0][2]=-std::sin(angle);testVR.m_rawHeadPose.m[2][0]=std::sin(angle);
+            testViewRight=.15f*std::sin(angle)+travel.x*t;
             testViewForward=.15f*(std::cos(angle)-1)+travel.z*t;
             testVR.m_rawHeadPose.m[0][3]=testViewRight;testVR.m_rawHeadPose.m[2][3]=-testViewForward;
             testControllerPose[0]=left;testControllerPose[1]=right;

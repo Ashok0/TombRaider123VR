@@ -1,3 +1,8 @@
+#include "close_hands_motion_regression.inl"
+#include "recorded_hands_out_regression.inl"
+#include "recorded_planted_glance_regression.inl"
+#include "pitched_glance_regression.inl"
+#include "extended_arm_glance_regression.inl"
 #include "body_anchor_capture.inl"
 
 void TestHiddenNeckSkin() {
@@ -68,6 +73,11 @@ void TestBodyCenterReference() {
 }
 
 void TestControllerBodyAnchor() {
+    TestRecordedPlantedGlances();
+    TestRecordedHandsOutSwivels();
+    TestCloseHandsRecordedMotion();
+    TestPitchedGlanceTracking();
+    TestExtendedArmGlances();
     TestCapturedBodyAnchorTransitions();
     for(float drop:{0.f,.1f,.3f,.6f}) for(float radius:{.45f,.7f,.95f}) {
         Check(tr::firstperson::PlantedPostureDrop(drop,0,radius)==drop,
@@ -756,6 +766,15 @@ void TestStandingCalibration() {
     TestUprightTorsoFit();
     TestBodyCenterReference();
     using namespace tr;using namespace tr::motiongun;
+    // Keep the mocked yaw accessor and raw orientation consistent now that
+    // the production anchor consumes the tracked forward vector.
+    auto setHeadYaw=[&](float yaw) {
+        testHeadYaw=yaw;const float c=std::cos(yaw),s=std::sin(yaw);
+        auto& m=testVR.m_rawHeadPose.m;
+        m[0][0]=c;m[0][1]=0;m[0][2]=-s;
+        m[1][0]=0;m[1][1]=1;m[1][2]=0;
+        m[2][0]=s;m[2][1]=0;m[2][2]=c;
+    };
     for(int game:{1,2,3}) {
         BodyRig(game,false);testConfig.firstPersonFullBodyIK=true;testConfig.firstPersonBodyScale=0;
         testConfig.firstPersonMovementStabilization=true;testConfig.firstPersonBodyForwardCm=11;
@@ -773,7 +792,7 @@ void TestStandingCalibration() {
             const float savedYaw=testHeadYaw;
             const auto savedLeft=testControllerOffset[0],savedRight=testControllerOffset[1];
             auto setTracking=[&](float yaw) {
-                testHeadYaw=yaw;
+                setHeadYaw(yaw);
                 testVR.m_rawHeadPose.m[0][3]=testViewRight;testVR.m_rawHeadPose.m[2][3]=-testViewForward;
                 for(int hand=0;hand<2;++hand) {
                     const auto v=firstperson::YawVector({hand ? .2f : -.2f,0,.35f},yaw);
@@ -841,7 +860,7 @@ void TestStandingCalibration() {
         const auto stoppedLeft=testControllerPose[0],stoppedRight=testControllerPose[1];
         const float stoppedYaw=g_bodyFollower.yaw;
         for(int frame=1;frame<=180;++frame) {
-            testHeadYaw=3.6f+.2f*std::sin(frame*.035f);
+            setHeadYaw(3.6f+.2f*std::sin(frame*.035f));
             for(int axis=0;axis<3;++axis) VR().m_rawHeadPose.m[axis][3]=stoppedHead.m[axis][3];
             VR().m_rawHeadPose.m[0][3]+=.03f*std::sin(frame*.025f);
             VR().m_rawHeadPose.m[2][3]+=.03f*std::sin(frame*.019f);
@@ -878,7 +897,7 @@ void TestStandingCalibration() {
         const auto heldHead=testVR.m_rawHeadPose;
         const float heldRight=testViewRight,heldForward=testViewForward;
         for(int i=1;i<=20;++i) {
-            testHeadYaw=1.2f;testViewRight=heldRight+.03f*i/20;testViewForward=heldForward;
+            setHeadYaw(1.2f);testViewRight=heldRight+.03f*i/20;testViewForward=heldForward;
             testVR.m_rawHeadPose.m[0][3]=heldHead.m[0][3]+.03f*i/20;
             testControllerPose[0]=heldLeftPose;testControllerPose[1]=heldRightPose;
             testControllerPose[0].m[0][3]+=.041f*i/20;testControllerPose[1].m[0][3]+=.010f*i/20;
@@ -887,13 +906,13 @@ void TestStandingCalibration() {
                 "final rendered pelvis and torso remain stationary through a sideways glance and unequal hand drift");
             Check(!std::memcmp(&sceneBefore,&g_scenePose,sizeof(sceneBefore)),"planted inference leaves the camera untouched");
         }
-        testHeadYaw=0;testVR.m_rawHeadPose=heldHead;testViewRight=heldRight;testViewForward=heldForward;
+        setHeadYaw(0);testVR.m_rawHeadPose=heldHead;testViewRight=heldRight;testViewForward=heldForward;
         testControllerPose[0]=heldLeftPose;testControllerPose[1]=heldRightPose;
         ResetControllerBodyAnchor();UpdateControllerBodyAnchor();
         const float hipToNeck=std::clamp(g_groundTorso.hipBelowEye/LiveWorldUnitsPerMetre()-.08f,.45f,.95f);
         for(int frame=1;frame<=360;++frame) {
             const float side=hipToNeck*.8f*std::sin(frame*.025f);
-            testHeadYaw=.7f*std::sin(frame*.025f);testViewRight=heldRight+side;testViewForward=heldForward;
+            setHeadYaw(.7f*std::sin(frame*.025f));testViewRight=heldRight+side;testViewForward=heldForward;
             testPostureNeckDrop=.137752f;
             testViewRise=-testPostureNeckDrop-(hipToNeck-std::sqrt(hipToNeck*hipToNeck-side*side));
             testVR.m_rawHeadPose=heldHead;testVR.m_rawHeadPose.m[0][3]+=side;
@@ -905,13 +924,13 @@ void TestStandingCalibration() {
             Check(!std::memcmp(&tracked,&testVR.m_rawHeadPose,sizeof(tracked)) &&
                 !std::memcmp(&sceneBefore,&g_scenePose,sizeof(sceneBefore)),"posture inference never modifies headset tracking or scene camera");
         }
-        testHeadYaw=0;testVR.m_rawHeadPose=heldHead;testViewRight=heldRight;testViewForward=heldForward;
+        setHeadYaw(0);testVR.m_rawHeadPose=heldHead;testViewRight=heldRight;testViewForward=heldForward;
         testViewRise=0;testPostureNeckDrop=0;
         testControllerPose[0]=heldLeftPose;testControllerPose[1]=heldRightPose;
         ResetControllerBodyAnchor();UpdateControllerBodyAnchor();
         for(int frame=0;frame<180;++frame) {
             const float yaw=1.5f*std::sin(frame*.4f),dx=.35f*std::sin(frame*.04f),dz=.25f*std::cos(frame*.04f);
-            testViewRise=-.25f;testPostureNeckDrop=.137752f;testHeadYaw=yaw;testViewRight=dx;testViewForward=dz;testVR.m_rawHeadPose.m[0][3]=dx;testVR.m_rawHeadPose.m[2][3]=-dz;
+            testViewRise=-.25f;testPostureNeckDrop=.137752f;setHeadYaw(yaw);testViewRight=dx;testViewForward=dz;testVR.m_rawHeadPose.m[0][3]=dx;testVR.m_rawHeadPose.m[2][3]=-dz;
             testControllerPose[0]=heldLeftPose;testControllerPose[1]=heldRightPose;
             testControllerPose[0].m[0][3]+=(frame%2 ? .0065f : -.0065f);
             testControllerPose[1].m[0][3]-=(frame%2 ? .0065f : -.0065f);
@@ -930,13 +949,13 @@ void TestStandingCalibration() {
             }
             Check(!std::memcmp(&sceneBefore,&g_scenePose,sizeof(sceneBefore)),"body hold never alters the camera anchor");
         }
-        testHeadYaw=0;testViewRight=testViewForward=0;testVR.m_rawHeadPose.m[0][3]=testVR.m_rawHeadPose.m[2][3]=0;
+        setHeadYaw(0);testViewRight=testViewForward=0;testVR.m_rawHeadPose.m[0][3]=testVR.m_rawHeadPose.m[2][3]=0;
         testViewRise=0;testPostureNeckDrop=0;ResetControllerBodyAnchor();
         testControllerPose[0]=heldLeftPose;testControllerPose[1]=heldRightPose;
         }
         *Ptr<int16_t>(dll.lara+2)=0;
         testConfig.firstPersonBodyHandYawWeight=savedHandWeight;
-            testHeadYaw=savedYaw;testControllerOffset[0]=savedLeft;testControllerOffset[1]=savedRight;
+            setHeadYaw(savedYaw);testControllerOffset[0]=savedLeft;testControllerOffset[1]=savedRight;
         }
         {
             const auto savedBits=Field<uint32_t>(off::item_mesh_bits);
