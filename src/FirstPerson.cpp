@@ -5265,7 +5265,8 @@ void FirstPersonTrackingOriginChanged(float yawCorrection) {
 }
 
 bool FirstPersonSwitchGrip(bool down,bool allowed) {
-    return UpdatePhysicalSwitchGrip(down,allowed,GetTickCount64());
+    return UpdatePhysicalSwitchGrip(down,allowed,GetTickCount64()) ||
+        (down && allowed && PhysicalButtonGrip());
 }
 
 unsigned FirstPersonHolsterGrips(bool left,bool right,bool leftValid,bool rightValid,bool allowed) {
