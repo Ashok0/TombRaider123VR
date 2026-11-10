@@ -1417,7 +1417,7 @@ void TurnBodyToHead(uint8_t* item, float dt) {
         return;
     using namespace locomotion;
     auto& pos = *reinterpret_cast<PHD_3DPOS*>(item + off::item_pos);
-    if(remastered && Cfg().firstPersonFullBodyIK && g_bodyFollower.valid) { pos.y_rot=Angle(g_bodyFollower.yaw); return; }
+    if(remastered && Cfg().firstPersonFullBodyIK && g_bodyFollower.valid) { pos.y_rot=Angle(g_bodyFollower.WorldYaw(g_heading.base)); return; }
     const float delta = Wrap(g_heading.World(VR().HeadYawRadians()) - Radians(pos.y_rot));
     const float dead = std::clamp(Cfg().firstPersonBodyDeadzoneDegrees, 0.0f, 90.0f) * Pi / 180;
     const float move = std::copysign(std::max(0.0f, std::fabs(delta) - dead), delta);
@@ -2015,7 +2015,7 @@ float BodyPlacementHeading(const uint8_t* item) {
             (g_controllerBodyAnchor.heading.active ? g_controllerBodyAnchor.heading.target : g_controllerBodyAnchor.yaw) :
             VR().HeadYawRadians()));
     }
-    return g_bodyFollower.valid ? g_bodyFollower.yaw :
+    return g_bodyFollower.valid ? g_bodyFollower.WorldYaw(g_heading.base) :
         locomotion::Radians(reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos)->y_rot);
 }
 
@@ -2167,7 +2167,7 @@ bool FitAirborneBodyPalette(uint8_t* item,float* joints,int count) {
 motiongun::Vec FixedBodyPlacement(uint8_t* item,motiongun::Vec pelvis,motiongun::Vec camera) {
     if(!g_active || !g_scenePoseValid || DrawingNativeShadow() ||
        !Cfg().firstPersonMovementStabilization || !g_groundEye.valid || !CanFitStandingBody(item)) return {};
-    const float heading=g_bodyFollower.valid ? g_bodyFollower.yaw :
+    const float heading=g_bodyFollower.valid ? g_bodyFollower.WorldYaw(g_heading.base) :
         locomotion::Radians(reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos)->y_rot);
     const auto anchor=locomotion::Rotate(g_groundEye.bodyLocal,heading);
     locomotion::Vec view{};BodyTrackingOffset(view.x,view.z);
@@ -2557,7 +2557,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         const Vec leftHint=motiongun::HandInWorld({},r[0]-headR,0,f[0]-headF,g_heading.base,1);
         const Vec rightHint=motiongun::HandInWorld({},r[1]-headR,0,f[1]-headF,g_heading.base,1);
         const Vec handHint=Scale(Add(leftHint,rightHint),.5f);
-        const float bodyYaw=g_bodyFollower.valid ? g_bodyFollower.yaw : nativeHeading;
+        const float bodyYaw=g_bodyFollower.valid ? g_bodyFollower.WorldYaw(g_heading.base) : nativeHeading;
         const float headDrop=VR().FirstPersonHeightDrop();
         vr::HmdMatrix34_t leftPose{},rightPose{};
         const float handHeightLimit=g_bodyFollower.supportedHands ? .6f : .5f;
@@ -2583,6 +2583,8 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         // Center the standing footprint under the eye in the BODY's facing.
         // Keeping this offset in artificial yaw leaves the hips on the old
         // side of the eye when the player physically turns around.
+        // This goal is transported by BodyFollower::Update below along with
+        // its cached footprint, so use the follower's cached frame here.
         const float bodyYaw=g_bodyFollower.valid ? g_bodyFollower.yaw : nativeHeading;
         const auto standingOffset=locomotion::Rotate(g_groundEye.bodyLocal,bodyYaw);
         followerGoal={physicalEye.x-standingOffset.x,simulationRoot.y,physicalEye.z-standingOffset.z};
@@ -2801,7 +2803,7 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
             complete=ReadIKJoint(obj,joints,count,bones,mapping,poses,j,original[j]) && complete;
             stable[j]=original[j];
         }
-        const float heading=g_bodyFollower.valid ? g_bodyFollower.yaw : locomotion::Radians(reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos)->y_rot);
+        const float heading=g_bodyFollower.valid ? g_bodyFollower.WorldYaw(g_heading.base) : locomotion::Radians(reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos)->y_rot);
         const Basis yaw=firstperson::RotationMatrix(firstperson::AxisRotation({0,1,0},heading));
         locomotion::Vec trackedView{};VR().FirstPersonViewOffset(trackedView.x,trackedView.z);
         const float units=LiveWorldUnitsPerMetre();trackedView=locomotion::Rotate(trackedView,g_heading.base)*units;

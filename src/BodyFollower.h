@@ -306,6 +306,10 @@ struct BodyFollower {
     float yaw=0,base=0,phase=0,stepWeight=0,pendingPhysicalTurn=0;
     Vec root{},nativeRoot{},lastPivot{};
     void Reset() { *this={}; }
+    // Cached yaw belongs to cached base, which can lag a native roll or stick
+    // turn until rendering resumes. Queries must name the frame they need.
+    float TrackingYaw() const { return BodyAngle(yaw-base); }
+    float WorldYaw(float artificialYaw) const { return BodyAngle(TrackingYaw()+artificialYaw); }
     void Update(uint64_t frame,double now,float artificialYaw,float headYaw,float travelYaw,
                 Vec goal,Vec native,bool moving,const BodyFollowSettings& s,Vec turnPivot={},bool handsForward=false,
                 bool pivotFootprint=false,float trackedTurn=0,bool holdPhysical=false,bool holdHeadTurn=false,float physicalTarget=NAN,bool allowHeldTurn=false) {

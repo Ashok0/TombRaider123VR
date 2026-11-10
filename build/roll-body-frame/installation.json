@@ -1,0 +1,7 @@
+{
+    "Installed":  "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Tomb Raider I-III Remastered\\TombRaiderVR.dll",
+    "SHA256":  "6FCD4E51EB3DC0C970D2F382146B40D4546A96CA027166014F54398822460EF1",
+    "SettingsUnchanged":  true,
+    "Backup":  "C:\\dev\\TombRaider123VR\\build\\roll-body-frame\\before-install-20261110-005612",
+    "Tests":  "13770 roll/camera/body checks and 3738838 locomotion/gun/camera checks passed"
+}

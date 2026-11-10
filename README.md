@@ -2532,6 +2532,14 @@ and the standing eye anchor rotates to Lara's new facing direction. No second
 body turn is injected. Third person and water/air roll states keep their native
 behavior. Headset confirmation is still needed for the new first-person turn.
 
+Remastered body tracking preserves the body's facing relative to its cached
+tracking frame when a roll turns the VR camera. Input and roomscale reads can
+run before the next body draw; they now account for that pending turn instead
+of planting the torso 180 degrees backward or undoing Lara's native turn.
+`tests/build_roll_body.cmd` reproduces that ordering and verifies body facing,
+shoulder order and both controller wrists through two consecutive rolls in
+TR1–3, including reset/expired body caches and armed/unarmed rendering.
+
 During ground-roll states the camera follows its interpolated animated head
 anchor and retains the drop toward the ground. After horizontal wall clearance,
 a native collision query samples the floor beneath the resolved eye, including
