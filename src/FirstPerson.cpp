@@ -855,6 +855,31 @@ bool Anchor(PHD_3DPOS& pose) {
         return false;
     }
 
+    if(Cfg().firstPersonMovementStabilization && joint==14 && UseLandingCamera(item)) {
+        // Impact pitch must not turn forward eye clearance into a downward
+        // camera offset. Retain the animated head dip and live HMD tracking.
+        const int32_t neckY=body[1]+(Lerp(jPrev[7],jCur[7],frac)>>kFixedShift);
+        head[1]=std::min(head[1],neckY+std::min(0,Cfg().firstPersonAnchorY));
+        if(Cfg().firstPersonFullBodyIK) {
+            const auto jointY=[&](int index) {
+                const auto* prev=reinterpret_cast<const int32_t*>(item+off::item_joints_prev+index*off::joint_stride);
+                const auto* cur=reinterpret_cast<const int32_t*>(item+off::item_joints_cur+index*off::joint_stride);
+                return body[1]+(Lerp(prev[7],cur[7],frac)>>kFixedShift);
+            };
+            const int object=*reinterpret_cast<const int16_t*>(item+off::item_object_number);
+            const float size=Cfg().firstPersonBodyScale>0 ? Cfg().firstPersonBodyScale :
+                g_bodySize.valid && g_bodySizeObject==object && std::fabs(g_bodySize.units-LiveWorldUnitsPerMetre())<.01f ? g_bodySize.factor : 1.f;
+            const float footY=float(std::max(jointY(3),jointY(6)));
+            const float eyeReserve=Cfg().firstPersonBodyScale==0 && g_bodySize.valid && g_bodySizeObject==object &&
+                std::fabs(g_bodySize.units-LiveWorldUnitsPerMetre())<.01f ? g_bodySize.eyeGap : 0.f;
+            const float supportedEye=footY+(float(head[1])-footY)*size-eyeReserve;
+            const float trackedY=Cfg().positionalTracking && Cfg().firstPersonHeadTranslation ?
+                VR().FirstPersonVerticalOffset()*LiveWorldUnitsPerMetre() : 0;
+            // Share the final rendered eye with the floor-supported landing
+            // pose, instead of adding physical lowering below its head.
+            head[1]=std::min(head[1],int32_t(std::lround(supportedEye-trackedY)));
+        }
+    }
     if (IsLadder(item)) {
         int32_t neck[3]{};
         for (int row=0;row<3;++row) {
@@ -2413,7 +2438,9 @@ bool FitAirborneVisualBody(uint8_t* item,float* joints,int count) {
 
 float VisualBodyPostureDrop(uint8_t* item) {
     const float drop=VR().FirstPersonPostureDrop();
-    if(!Cfg().firstPersonMovementStabilization || !g_groundTorso.valid ||
+    // Native fall landings retain the physical posture input used before the
+    // planted-glance compensation; the camera and full-body solver dip together.
+    if(UseLandingCamera(item) || !Cfg().firstPersonMovementStabilization || !g_groundTorso.valid ||
        !CanFitStandingBody(item) || !HasControllerBodyAnchor()) return drop;
     const float units=LiveWorldUnitsPerMetre();
     if(units<=1 || std::fabs(g_groundTorso.units-units)>.01f) return drop;
@@ -2527,8 +2554,12 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         if(!g_jumpBodyReference.Apply(native,landingRoot,true,false,(MotionReady() || UnarmedIKReady()) && !SidearmAnimationActive(),
                                       {std::sin(nativeHeading),0,std::cos(nativeHeading)})) return false;
     }
-    const Vec anchorInPalette=Transform(native[anchorJoint],{float(Cfg().firstPersonAnchorX),float(Cfg().firstPersonAnchorY),
+    Vec anchorInPalette=Transform(native[anchorJoint],{float(Cfg().firstPersonAnchorX),float(Cfg().firstPersonAnchorY),
         float(locomotion::FirstPersonAnchorZ(state,Cfg().firstPersonAnchorZ,Cfg().firstPersonInteractionAnchorZ,BoundGame()))});
+    // Share the camera's landing eye reference with posture reconstruction.
+    // Otherwise the old pitched-forward offset raises the torso above the view.
+    if(landing && Cfg().firstPersonMovementStabilization && anchorJoint==14)
+        anchorInPalette.y=std::min(anchorInPalette.y,native[14].origin.y+std::min(0,Cfg().firstPersonAnchorY));
     const Vec anchor=Add(anchorInPalette,cameraOffset);
     const float scale=LiveWorldUnitsPerMetre();
     locomotion::Vec view{};VR().FirstPersonViewOffset(view.x,view.z);
@@ -2641,7 +2672,11 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             pistolBodyScale=bodyScale;
             Frame sized[15]{};firstperson::ScaleBody(native,bodyScale,sized);
             Frame inverseHead{};Inverse(native[14],inverseHead);
-            const Vec sizedAnchor=Transform(sized[14],Transform(inverseHead,anchorInPalette));
+            Vec sizedAnchor=Transform(sized[14],Transform(inverseHead,anchorInPalette));
+            // Keep the automatic standing fit's eye-to-collar reserve in the
+            // same landing reference used by the camera and supported body.
+            if(landing && Cfg().firstPersonMovementStabilization && Cfg().firstPersonBodyScale==0 && g_bodySize.valid)
+                sizedAnchor.y-=g_bodySize.eyeGap;
             Vec rootOffset=Add(Sub(Scale(g_bodyFollower.root,scale),nativeRoot),wallShift);rootOffset.y=0;
             const bool grounded=CanFitStandingBody(item) || CanUseCrouchCamera(item);
             const bool standing=ordinaryLanding || preparingJump || ((state==2 || state==12) && !UseLandingCamera(item));
@@ -2649,12 +2684,15 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             // The eyes lower around the neck while looking down. The standing
             // leg constraint already rejects this as crouch; moving and bent
             // poses must use the same posture height without moving the view.
+            // Native impacts already contain their crouch and foot motion.
+            // Exclude the standing chest reserve and added walking gait here;
+            // keep hips/knees within the animated legs' support envelope.
             if(!firstperson::SolveFollowingBody(sized,sizedAnchor,Add(anchorInPalette,headDelta),
                 locomotion::Wrap(heading-nativeHeading),headRotation,forward,scale,rootOffset,
                 firstperson::BodyChestTwist(locomotion::Wrap(headYaw-heading),BodyControllersStationary() || g_bodyFollower.supportedHands),
-                grounded,g_bodyFollower.phase,standing ? 0.f : g_bodyFollower.stepWeight,posed,upright,
-                (Cfg().firstPersonBodyScale==0 ? g_bodySize.eyeGap : 0.f)-
-                std::max(0.f,VR().FirstPersonHeightDrop()-VisualBodyPostureDrop(item))*scale,Sub(postureEye,eye))) return false;
+                grounded,g_bodyFollower.phase,(standing || landing) ? 0.f : g_bodyFollower.stepWeight,posed,upright,
+                landing ? 0.f : (Cfg().firstPersonBodyScale==0 ? g_bodySize.eyeGap : 0.f)-
+                std::max(0.f,VR().FirstPersonHeightDrop()-VisualBodyPostureDrop(item))*scale,landing ? Vec{} : Sub(postureEye,eye),landing)) return false;
         } else if(!firstperson::SolveBodyAtEye(native,joint,anchorInPalette,Add(anchorInPalette,headDelta),
             locomotion::Wrap(heading-nativeHeading),headRotation,forward,posed)) return false;
     }
@@ -2675,9 +2713,9 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         firstperson::YawVector(Scale(Sub(native[3].origin,animationRoot),1/scale),-nativeHeading),
         firstperson::YawVector(Scale(Sub(native[6].origin,animationRoot),1/scale),-nativeHeading)};
     if(!g_torsoPose.Update(VR().PoseSerial(),TurnTime(),reference,eyeReference,quiet,grip,filtered,forward,
-        quiet,VisualBodyPostureDrop(item),contacts)) return false;
+        quiet,VisualBodyPostureDrop(item),contacts,landing)) return false;
     for(int j=0;j<15;++j) { posed[j]=filtered[j];posed[j].origin=Scale(filtered[j].origin,scale); }
-    if(Cfg().firstPersonMovementStabilization && g_groundEye.valid && CanFitStandingBody(item) &&
+    if(!landing && Cfg().firstPersonMovementStabilization && g_groundEye.valid && CanFitStandingBody(item) &&
        !g_groundTorso.Apply(obj,posed,body,Sub(eye,cameraOffset),scale,VisualBodyPostureDrop(item),true)) return false;
     // Offset the visible body after posture filtering, before exact hand IK.
     // Camera, collision, calibration and the native physics palette stay fixed.
@@ -2764,6 +2802,22 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         for(int i=0;i<3;++i) posed[first+i]=Multiply(changes[i],chain[i]);
     }
     BlendSidearmPose(item,posed);
+    if(mainBody && landing && Cfg().firstPersonDriftLog) {
+        static uint64_t lastLandingPose=UINT64_MAX;
+        if(lastLandingPose!=VR().PoseSerial()) {
+            lastLandingPose=VR().PoseSerial();
+            Frame inverseChest{};
+            if(Inverse(native[7],inverseChest)) {
+                const Frame connected=Multiply(Multiply(posed[7],inverseChest),native[14]);
+                const float finalEye=eye.y-cameraOffset.y;
+                LogF("landing-alignment: game=%d pose=%llu anim=%d eye=%.2f neck=%.2f below-neck=%.2fcm sceneY=%d trackedY=%.2f reserve=%.2fcm",
+                    BoundGame(),static_cast<unsigned long long>(VR().PoseSerial()),
+                    *reinterpret_cast<const int16_t*>(item+off::item_anim_number),finalEye,connected.origin.y,
+                    (finalEye-connected.origin.y)*100/scale,g_scenePose.y_pos,VR().FirstPersonVerticalOffset()*scale,
+                    Cfg().firstPersonBodyScale==0 && g_bodySize.valid ? g_bodySize.eyeGap*100/scale : 0.f);
+            }
+        }
+    }
     // Validate every correction before touching a palette. Helpers sharing a
     // native joint receive the same transform, including nonidentity bindings.
     for(int joint=0;joint<15;++joint) {

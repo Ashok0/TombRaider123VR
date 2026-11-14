@@ -165,8 +165,10 @@ void TestGaitArmStability() {
         *reinterpret_cast<int*>(geom+28)=0;g_pistolBodyScope=false;
     }
 }
+#include "landing_support_selftest.h"
 void TestCollectionIntegration() {
     using namespace tr;
+    TestLandingSupportPalettes();
     TestGaitArmStability();
     TestRoomscaleLedge();
     for(int game:{1,2,3}) {
