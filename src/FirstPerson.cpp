@@ -595,6 +595,11 @@ bool UseLandingCamera(const uint8_t* item) {
         *reinterpret_cast<const int16_t*>(item+off::item_anim_number));
 }
 
+bool NativeLandingAnimation(const uint8_t* item) {
+    return g_active && g_boundDll && g_boundBase && item &&
+        item==*reinterpret_cast<uint8_t**>(g_boundBase+g_boundDll->laraItem) && UseLandingCamera(item);
+}
+
 template <typename T>
 T* Ptr(uint32_t rva) { return reinterpret_cast<T*>(g_boundBase + rva); }
 
@@ -872,7 +877,22 @@ bool Anchor(PHD_3DPOS& pose) {
             const float footY=float(std::max(jointY(3),jointY(6)));
             const float eyeReserve=Cfg().firstPersonBodyScale==0 && g_bodySize.valid && g_bodySizeObject==object &&
                 std::fabs(g_bodySize.units-LiveWorldUnitsPerMetre())<.01f ? g_bodySize.eyeGap : 0.f;
-            const float supportedEye=footY+(float(head[1])-footY)*size-eyeReserve;
+            float supportedEye=footY+(float(head[1])-footY)*size-eyeReserve;
+            const auto* obj=object>=0 ? Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride : nullptr;
+            if(g_torsoSurface.valid && g_torsoSurface.owner==obj) {
+                const auto* prev=reinterpret_cast<const int32_t*>(item+off::item_joints_prev+7*off::joint_stride);
+                const auto* cur=reinterpret_cast<const int32_t*>(item+off::item_joints_cur+7*off::joint_stride);
+                float top=INFINITY;
+                for(int corner=0;corner<8;++corner) {
+                    const auto local=g_torsoSurface.Corner(corner);
+                    const double y=double(Lerp(prev[7],cur[7],frac))+
+                        double(Lerp(prev[4],cur[4],frac))*local.x+
+                        double(Lerp(prev[5],cur[5],frac))*local.y+
+                        double(Lerp(prev[6],cur[6],frac))*local.z;
+                    top=std::min(top,body[1]+float(y/16384.0));
+                }
+                supportedEye=std::min(supportedEye,footY+(top-footY)*size-.25f*LiveWorldUnitsPerMetre());
+            }
             const float trackedY=Cfg().positionalTracking && Cfg().firstPersonHeadTranslation ?
                 VR().FirstPersonVerticalOffset()*LiveWorldUnitsPerMetre() : 0;
             // Share the final rendered eye with the floor-supported landing
@@ -1657,7 +1677,7 @@ bool MotionWeaponSupported(int gun) {
 // Match TR4/5: only ordinary unarmed ground movement uses the pitch gate.
 // Busy hands, weapon transitions and flares retain their native visibility.
 bool HideUnarmedArms(const uint8_t* item) {
-    const bool eligible=g_active && g_boundDll && g_boundBase && item && CanWalk(item) && !UnarmedIKReady() &&
+    const bool eligible=g_active && g_boundDll && g_boundBase && item && !NativeLandingAnimation(item) && CanWalk(item) && !UnarmedIKReady() &&
         *Ptr<int16_t>(g_boundDll->lara+off::lara_gun_status)==0 &&
         (*Ptr<int16_t>(g_boundDll->lara+4)==0 || MotionWeaponSupported(*Ptr<int16_t>(g_boundDll->lara+4)));
     return g_unarmedArmVisibility.Hide(eligible,eligible ? VR().HeadPitchRadians() : 0.f);
@@ -1692,6 +1712,7 @@ const char* ControllerTrackingBlockedReason() {
 
 const char* MotionBlockedReason() {
     if (const auto* reason=ControllerTrackingBlockedReason()) return reason;
+    if(NativeLandingAnimation(*Ptr<uint8_t*>(g_boundDll->laraItem))) return "native-landing-animation";
     const auto* lara=Ptr<uint8_t>(g_boundDll->lara);
     if (*reinterpret_cast<const int16_t*>(lara + off::lara_gun_status) != 4 &&
         !(PhysicalHolsterOwnsWeapon() && (*reinterpret_cast<const int16_t*>(lara+2)==2 || *reinterpret_cast<const int16_t*>(lara+2)==3)))
@@ -1915,6 +1936,7 @@ bool FlareIKReady() {
     const int flare=g_boundDll->module[4]==L'2' ? 8 : 9;
     if(CurrentMotionWeapon()!=flare || *Ptr<int16_t>(g_boundDll->lara+2)!=0) return false;
     const auto* item=*Ptr<uint8_t*>(g_boundDll->laraItem);
+    if(NativeLandingAnimation(item)) return false;
     if(!CanFitStandingBody(item) && !CanSteerCrouch(item)) return false;
     motiongun::Frame wrist{};motiongun::Basis basis{};
     return BuildControllerWrist(0,wrist,basis);
@@ -1935,6 +1957,7 @@ bool UnarmedIKReadyForPass(bool shadow) {
         !(AppFlag(drva::app_off::cfg_flags)&1)) return false;
     const auto* item=*Ptr<uint8_t*>(g_boundDll->laraItem);
     if (!item || item!=g_headingItem || LaraWaterStatus()!=0) return false;
+    if(NativeLandingAnimation(item)) return false;
     const int status=*Ptr<int16_t>(g_boundDll->lara+off::lara_gun_status);
     // Native ALL4S uses hands-busy even without a weapon or interaction.
     // Keep controller hands available without changing that native flag.
@@ -2145,6 +2168,7 @@ bool FullBodyGripState(const uint8_t* item) {
 bool FullBodyIKReady() {
     if(!Cfg().firstPersonFullBodyIK || ControllerTrackingBlockedReason() || !Gate()) return false;
     const auto* item=*Ptr<uint8_t*>(g_boundDll->laraItem);
+    if(NativeLandingAnimation(item)) return false;
     const int status=*Ptr<int16_t>(g_boundDll->lara+off::lara_gun_status);
     if(!item || LaraWaterStatus()!=0 || *reinterpret_cast<const int16_t*>(item+off::item_hit_points)<=0) return false;
     if(!CanFitStandingBody(item) && !CanFitAirborneBody(item) && !CanSteerCrouch(item) && !FullBodyGripState(item)) return false;
@@ -2452,8 +2476,72 @@ float VisualBodyPostureDrop(uint8_t* item) {
     return firstperson::PlantedPostureDrop(drop,lean,hipToNeck);
 }
 
+// Native impact/recovery owns every joint. Keep only the calibrated uniform
+// visual size and user placement; no controller targets or limb solver run.
+bool FitNativeLandingBody(uint8_t* item,float* joints,int count) {
+    using namespace motiongun;
+    if(!joints || count<15 || count>32) return false;
+    const int object=*reinterpret_cast<const int16_t*>(item+off::item_object_number);
+    if(object<0) return false;
+    const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
+    const auto* geom=obj+off::object_geom;
+    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
+    const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
+    if(bones>0 && (bones!=count || !mapping || !poses)) return false;
+    Frame hip{},left{},right{};
+    if(!ReadIKJoint(obj,joints,count,bones,mapping,poses,0,hip) ||
+       !ReadIKJoint(obj,joints,count,bones,mapping,poses,3,left) ||
+       !ReadIKJoint(obj,joints,count,bones,mapping,poses,6,right)) return false;
+    const float size=!Cfg().firstPersonFullBodyIK ? 1.f : Cfg().firstPersonBodyScale>0 ? Cfg().firstPersonBodyScale :
+        g_bodySize.valid && g_bodySizeObject==object && std::fabs(g_bodySize.units-LiveWorldUnitsPerMetre())<.01f ? g_bodySize.factor : 1.f;
+    const Vec pivot{hip.origin.x,std::max(left.origin.y,right.origin.y),hip.origin.z};
+    const auto offset=BodyMeshOffset(item);
+    Frame change{firstperson::IdentityBasis(),Add(Scale(pivot,1-size),{offset.x,0,offset.z})};
+    for(auto& row:change.basis.r) for(auto& value:row) value*=size;
+    float result[32*12]{};
+    for(int j=0;j<count;++j) {
+        const auto posed=Multiply(change,ReadRows(joints+j*12));
+        if(!firstperson::Finite(posed)) return false;
+        WriteRows(posed,result+j*12);
+    }
+    if(Cfg().firstPersonDriftLog && g_bodySkinScope &&
+       (*reinterpret_cast<const uint32_t*>(item+off::item_mesh_bits)&0x49)==0x49) {
+        static uint64_t lastNativeLandingPose=UINT64_MAX;
+        if(lastNativeLandingPose!=VR().PoseSerial()) {
+            lastNativeLandingPose=VR().PoseSerial();
+            Frame head{},torso{};
+            if(ReadIKJoint(obj,joints,count,bones,mapping,poses,14,head) &&
+               ReadIKJoint(obj,result,count,bones,mapping,poses,7,torso)) {
+                const float units=LiveWorldUnitsPerMetre();
+                const float eye=g_scenePose.y_pos+VR().FirstPersonVerticalOffset()*units-BodyPaletteCameraOrigin(item,head).y;
+                LogF("landing-native: pose=%llu anim=%d size=%.3f above-collar=%.2fcm IK=off",
+                    static_cast<unsigned long long>(VR().PoseSerial()),
+                    *reinterpret_cast<const int16_t*>(item+off::item_anim_number),size,
+                    g_torsoSurface.valid && g_torsoSurface.owner==obj ? (g_torsoSurface.TopY(torso)-eye)*100/units : -1.f);
+            }
+        }
+    }
+    std::memcpy(joints,result,count*12*sizeof(float));
+    return true;
+}
+
+void UpdateLandingIKState(bool nativeLanding) {
+    if(g_bodyLanding==nativeLanding) return;
+    // Re-seed transient pose inference at BOTH boundaries. Do not recenter
+    // tracking or discard standing height, body size or roomscale inference.
+    g_bodyFollower.Reset();g_torsoPose.Reset();g_torsoClearance.Reset();g_groundGait.Reset();
+    for(auto& arm:g_jumpArms) arm.Reset();
+    g_pistolRoll={};g_pistolArmPose.valid=false;g_pistolArmSolveReady=false;
+    g_pistolAnimation.Reset();
+    g_bodyLanding=nativeLanding;
+}
+
 bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     using namespace motiongun;
+    const bool cannedLanding=NativeLandingAnimation(item);
+    UpdateLandingIKState(cannedLanding);
+    if(cannedLanding) return FitNativeLandingBody(item,joints,count);
     // Calibrated airborne torso fitting needs the HMD, not two valid hands.
     // Losing a controller (or entering hands-busy reach) must not replace the
     // fitted torso with native size or switch its near-eye trim to 20 cm.
@@ -2475,13 +2563,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         return false;
     }
     const bool landing=UseLandingCamera(item);
-    if(g_bodyLanding && !landing) {
-        // The camera has returned from the animated landing neck to the
-        // standing eye. A cached kneeling torso belongs to the old frame;
-        // easing it in the new frame briefly places the body ahead of the eye.
-        g_bodyFollower.Reset();g_torsoPose.Reset();
-    }
-    g_bodyLanding=landing;
+
     const int object=*reinterpret_cast<const int16_t*>(item+off::item_object_number);
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
@@ -2677,6 +2759,11 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             // same landing reference used by the camera and supported body.
             if(landing && Cfg().firstPersonMovementStabilization && Cfg().firstPersonBodyScale==0 && g_bodySize.valid)
                 sizedAnchor.y-=g_bodySize.eyeGap;
+            // Preserve standing eye clearance above the actual pitched collar,
+            // using the same native-pose reference as the landing camera.
+            if(landing && Cfg().firstPersonMovementStabilization && anchorJoint==14 &&
+               g_torsoSurface.valid && g_torsoSurface.owner==obj)
+                sizedAnchor.y=std::min(sizedAnchor.y,g_torsoSurface.TopY(sized[7])-.25f*scale);
             Vec rootOffset=Add(Sub(Scale(g_bodyFollower.root,scale),nativeRoot),wallShift);rootOffset.y=0;
             const bool grounded=CanFitStandingBody(item) || CanUseCrouchCamera(item);
             const bool standing=ordinaryLanding || preparingJump || ((state==2 || state==12) && !UseLandingCamera(item));
@@ -2810,11 +2897,12 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             if(Inverse(native[7],inverseChest)) {
                 const Frame connected=Multiply(Multiply(posed[7],inverseChest),native[14]);
                 const float finalEye=eye.y-cameraOffset.y;
-                LogF("landing-alignment: game=%d pose=%llu anim=%d eye=%.2f neck=%.2f below-neck=%.2fcm sceneY=%d trackedY=%.2f reserve=%.2fcm",
+                LogF("landing-alignment: game=%d pose=%llu anim=%d eye=%.2f neck=%.2f below-neck=%.2fcm sceneY=%d trackedY=%.2f reserve=%.2fcm above-collar=%.2fcm",
                     BoundGame(),static_cast<unsigned long long>(VR().PoseSerial()),
                     *reinterpret_cast<const int16_t*>(item+off::item_anim_number),finalEye,connected.origin.y,
                     (finalEye-connected.origin.y)*100/scale,g_scenePose.y_pos,VR().FirstPersonVerticalOffset()*scale,
-                    Cfg().firstPersonBodyScale==0 && g_bodySize.valid ? g_bodySize.eyeGap*100/scale : 0.f);
+                    Cfg().firstPersonBodyScale==0 && g_bodySize.valid ? g_bodySize.eyeGap*100/scale : 0.f,
+                    g_torsoSurface.valid && g_torsoSurface.owner==obj ? (g_torsoSurface.TopY(posed[7])-finalEye)*100/scale : -1.f);
             }
         }
     }
@@ -3174,7 +3262,7 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
                     std::memcpy(g_bodyRenderPalette,g_bodySkinPalette,sizeof(g_bodySkinPalette));
                     const int pass=g_boundDll->renderPass ? *Ptr<int32_t>(g_boundDll->renderPass) : 0;
                     if(g_pistolBodyScope) { g_pistolArmPose.valid=false;g_pistolArmSolveReady=false; }
-                    bool solved=g_pistolForearmScope && PistolBodyArmPose(item,g_bodyRenderPalette,count,pass,false);
+                    bool solved=!NativeLandingAnimation(item) && g_pistolForearmScope && PistolBodyArmPose(item,g_bodyRenderPalette,count,pass,false);
                     if(!solved) solved=ApplyFullBodyIK(item,g_bodyRenderPalette,count);
                     if(!UnarmedIKReady()) for(auto& arm:g_jumpArms) arm.Reset();
                     if(!solved && (MotionReady() || UnarmedIKReady())) solved=ApplyArmIK(item,g_bodyRenderPalette,count);
@@ -3182,7 +3270,7 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
                     firstperson::StabilizeHiddenNeck(g_bodyRenderPalette,count,mapping,g_bodySkinMask);
                     if(solved) {
                         ++g_armIKSolved;
-                        if(g_pistolBodyScope) PistolBodyArmPose(item,g_bodyRenderPalette,count,pass,true);
+                        if(!NativeLandingAnimation(item) && g_pistolBodyScope) PistolBodyArmPose(item,g_bodyRenderPalette,count,pass,true);
                         TraceArmGlance(item,g_bodyRenderPalette,count,pass);
                     }
                     motiongun::Vec holsterCamera{};

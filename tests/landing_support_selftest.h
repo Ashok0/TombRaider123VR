@@ -1,7 +1,7 @@
 #include "landing_support_checks.inl"
 void TestLandingSupportPalettes() {
     using namespace tr;using namespace tr::motiongun;
-    for(int game:{1,2,3}) for(float factor:{0.f,.7f,1.f,1.2f})
+    for(bool measured:{false,true}) for(int game:{1,2,3}) for(float factor:{0.f,.7f,1.f,1.2f})
     for(float drop:{0.f,.12f,.15f,.3f}) for(bool armed:{false,true}) {
         BodyRig(game,armed);testConfig.firstPersonFullBodyIK=true;
         testConfig.firstPersonBodyScale=factor;testConfig.firstPersonMovementStabilization=true;
@@ -10,6 +10,8 @@ void TestLandingSupportPalettes() {
         g_holsters.active=true;g_holsters.weapon=1;g_groundEye.valid=true;g_groundEye.bodyLocal={};
         g_bodySkinScope=true;g_autoBodyCalibration={};g_heading.base=0;g_haveManualInput=false;
         auto* obj=Ptr<uint8_t>(dll.objects);
+        g_torsoSurface.Reset();
+        if(measured) g_torsoSurface.Add(obj,1,{-67.2f,-199.6f,-91.7f},{69.2f,-32.9f,64.4f},4185);
         const NativeLandingPose* standing=nullptr;
         for(const auto& s:nativeLandingPoses) if(s.game==game && s.clip==103) standing=&s;
         Check(standing!=nullptr,"installed game has a standing reference for landing regression");
@@ -59,7 +61,7 @@ void TestLandingSupportPalettes() {
                 "landing physics retains the unmodified native animation palette");
             Frame out[15]{};
             for(int j=0;j<15;++j) Check(ReadIKJoint(obj,g_bodyRenderPalette,15,0,nullptr,nullptr,j,out[j]),"landing joint readable");
-            Check(g_bodyFollower.valid,"landing retains the full-body solver");
+
             if(s.clip!=103) {
                 CheckLandingSupport(s.joints,out,size);
                 Frame inverseChest{};Inverse(s.joints[7],inverseChest);
@@ -70,11 +72,32 @@ void TestLandingSupportPalettes() {
                 const float reserve=factor==0 ? g_bodySize.eyeGap : 0.f;
                 Check(finalEye<=connected.origin.y-reserve+2.f,
                     "collection landing preserves calibrated eye clearance instead of using the neck base");
-                for(int hand=0;hand<2;++hand) {
-                    Frame wrist{};Basis basis{};
-                    Check(BuildControllerWrist(hand,wrist,basis) && firstperson::Length(Sub(out[hand?10:13].origin,wrist.origin))<.1f,
-                        "native landing legs retain exact live controller wrists");
+                if(measured) {
+                    float top=INFINITY;
+                    for(int corner=0;corner<8;++corner) {
+                        const motiongun::Vec local{corner&1 ? 69.2f : -67.2f,corner&2 ? -32.9f : -199.6f,corner&4 ? 64.4f : -91.7f};
+                        top=std::min(top,Transform(out[7],local).y);
+                    }
+                    Check(finalEye<=top-.25f*LiveWorldUnitsPerMetre()+2.f,
+                        "collection impact eye preserves clearance above the actual rendered collar");
                 }
+                Check(g_bodyLanding && !g_bodyFollower.valid && !g_torsoPose.valid,
+                    "native impact suspends cached body and torso inference");
+                Check(!MotionReady() && !UnarmedIKReady() && !FullBodyIKReady(),
+                    "native impact disables tracked weapons and both arm/body IK paths");
+                const float nativeSize=factor==0 ? .845f : factor;
+                const motiongun::Vec pivot{s.joints[0].origin.x,std::max(s.joints[3].origin.y,s.joints[6].origin.y),s.joints[0].origin.z};
+                for(int j=0;j<14;++j) {
+                    const auto expected=Add(pivot,Scale(Sub(s.joints[j].origin,pivot),nativeSize));
+                    Check(firstperson::Length(Sub(out[j].origin,expected))<.15f,
+                        "landing preserves every native body and arm joint position at calibrated size");
+                    for(int row=0;row<3;++row) for(int col=0;col<3;++col)
+                        Check(std::fabs(out[j].basis.r[row][col]-s.joints[j].basis.r[row][col]*nativeSize)<.001f,
+                            "impact and recovery preserve native limb angles without VRIK contortion");
+                }
+                if(factor==0) Check(g_bodySize.valid && g_bodySize.torsoFitted && g_bodySize.factor==.845f &&
+                    g_bodySizeObject==0 && g_bodySize.units==LiveWorldUnitsPerMetre(),
+                    "native impact keeps existing height and body-size calibration");
             } else Check(g_bodyFollower.valid && !g_bodyLanding,"standing rendering resumes after native landing recovery");
         }
     }
