@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 40375 bytes, 830 lines.
+// Source: TombRaiderVR.ini, 40677 bytes, 836 lines.
 #pragma once
 
 namespace tr {
@@ -30,6 +30,9 @@ inline const char* DefaultIniText() {
 
 ; Defaults synchronized with the Steam TombRaiderVR.ini.good profile.
 [VR]
+; First-person arm fit, independent of body height. Live in VR Options.
+; 80..120 percent; default 100. Connected arms extend freely to the controllers.
+FirstPersonArmLengthPercent=100
 Enabled=1
 ; Built-in stock-texture effect enhancement. No EffectRetex DDS installation.
 ; Set to 0 to restore native appearance; restart the game after changing.
@@ -322,12 +325,12 @@ FirstPersonAnchorZ=144
 FirstPersonInteractionAnchorZ=16
 
 ; First person uses a stable tracking-to-world heading. Physical turns and the
-; right stick steer that heading; the chase camera cannot steer it back.
+)INI"
+           R"INI(; right stick steer that heading; the chase camera cannot steer it back.
 ; Legacy FirstPersonYawFromLara is ignored by this path.
 FirstPersonYawFromLara=0
 
-)INI"
-           R"INI(; Translation is relative to the head position captured on entry. END retakes
+; Translation is relative to the head position captured on entry. END retakes
 ; it without changing your world heading. Rotation is always tracked.
 FirstPersonHeadTranslation=1
 FirstPersonRecenterKey=0x23
@@ -618,10 +621,10 @@ HybridModernTankControls=0
 ; Set to 1 for Valve Index controllers, then restart the game. Uses explicit
 ; SteamVR Input bindings to separate A/B, thumbstick clicks and grip squeeze.
 ; Keep the TombRaiderVRBindings folder beside TombRaiderVR.dll.
-; 0 retains the existing Touch-style legacy input for other controllers.
-ValveIndexControllers=0
 )INI"
-           R"INI(; Grip force thresholds (0..1). Lower Press for a lighter squeeze. Release must
+           R"INI(; 0 retains the existing Touch-style legacy input for other controllers.
+ValveIndexControllers=0
+; Grip force thresholds (0..1). Lower Press for a lighter squeeze. Release must
 ; be below Press; the gap prevents chatter. Resting fingers alone do not grip.
 ValveIndexGripPress=0.55
 ValveIndexGripRelease=0.35
@@ -836,6 +839,8 @@ FirstPersonHandOffsetZ=0
 
 ; TR4/5 collection parity: full-body fitting and physical duck (TR3 only).
 FirstPersonFullBodyIK=1
+; Visual first-person body offset: 0 restores default; VR Options adjusts 0-20 cm.
+FirstPersonBodyForwardCm=0
 FirstPersonBodyYawSlackDegrees=45
 FirstPersonBodyLeanRadiusMetres=0.15
 FirstPersonBodyFollowSpeedMetres=0.9
@@ -848,6 +853,7 @@ FirstPersonPhysicalCrouch=1
 ; Base eye clearance always applies; 0 permits physical leaning through walls, 1 also clamps leaning.
 FirstPersonWallCollision=0
 WorldInventory=1
+
 )INI";
 }
 

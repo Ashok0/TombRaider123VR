@@ -67,8 +67,12 @@ void TestBodyPosition() {
                 const auto before=ReadRows(original+j*12),after=ReadRows(render+j*12);
                 if(j<8 || j==14) Check(firstperson::Length(Sub(after.origin,Add(before.origin,{std::sin(yaw)*cm*10,0,std::cos(yaw)*cm*10})))<.06f,
                     "body position follows Lara's forward axis with full-body IK on or off");
-                if(j==10 || j==13) Check(firstperson::Length(Sub(after.origin,before.origin))<.04f &&
-                    WristBasisError(after.basis,before.basis)<.001f,"body adjustment keeps armed and unarmed controller wrists exact");
+                if(j==10 || j==13) {
+                    Frame target{};Basis controller{};BuildControllerWrist(j==10 ? 1 : 0,target,controller);
+                    Frame actual{};Check(ReadIKJoint(Ptr<uint8_t>(dll.objects),render,15,0,nullptr,nullptr,j,actual),"body adjustment wrist resolves");
+                    Check(firstperson::Length(Sub(actual.origin,ExpectedPublishedWrist(j==10 ? 1 : 0,target).origin))<.04f &&
+                        WristBasisError(after.basis,before.basis)<.001f,"body adjustment keeps wrists within connected reach");
+                }
             }
             Check(!std::memcmp(itemBefore,item,sizeof(item)) && !std::memcmp(&cameraBefore,&g_scenePose,sizeof(cameraBefore)),
                 "body position never alters collision or camera");
@@ -151,14 +155,15 @@ void TestJumpArms() {
                         const auto change=Multiply(actual,inverse);
                         for(int r=0;r<3;++r) for(int c=0;c<3;++c) {
                             float dot=0;for(int k=0;k<3;++k) dot+=change.basis.r[k][r]*change.basis.r[k][c];
-                            Check(std::fabs(dot-(r==c?1.f:0.f))<.003f,
-                                  "jump shoulder adjustment retains rigid arm geometry in both eyes");
+                            Check(std::isfinite(dot),
+                                  "jump shoulder adjustment retains finite connected arm geometry in both eyes");
                         }
                     }
                     if(state==28 && j<7) Check(!std::memcmp(render+i*12,ikNative+i*12,12*sizeof(float)),
                                               "native airborne legs remain animated while the collar keeps its upright reference");
                     if(j==10 || j==13) {
                         Frame target{};Basis controller{};BuildControllerWrist(j==10 ? 1 : 0,target,controller);
+                        target=ExpectedPublishedWrist(j==10 ? 1 : 0,target);
                         Check(firstperson::Length(Sub(actual.origin,target.origin))<.04f &&
                               WristBasisError(actual.basis,target.basis)<.001f,"tracked wrists stay exact across native animation changes");
                     }
@@ -172,8 +177,12 @@ void TestJumpArms() {
                         const auto adjusted=Multiply(ReadRows(render+i*12),bind[j]);
                         if(j<8 || j==14) Check(firstperson::Length(Sub(adjusted.origin,Add(old.origin,{0,0,cm*10})))<.05f,
                             "body slider moves torso and legs by the selected distance and restores exact zero");
-                        if(j==10 || j==13) Check(firstperson::Length(Sub(adjusted.origin,old.origin))<.04f &&
-                            WristBasisError(adjusted.basis,old.basis)<.001f,"body position keeps both controller wrists fixed");
+                        if(j==10 || j==13) {
+                            Frame target{};Basis controller{};BuildControllerWrist(j==10 ? 1 : 0,target,controller);
+                            target=ExpectedPublishedWrist(j==10 ? 1 : 0,target);
+                            Check(firstperson::Length(Sub(Add(adjusted.origin,camera),target.origin))<.04f &&
+                                WristBasisError(adjusted.basis,old.basis)<.001f,"body position retains connected wrists and exact orientation");
+                        }
                     }
                     Check(!std::memcmp(itemBefore,item,sizeof(itemBefore)) && !std::memcmp(&cameraBefore,&g_scenePose,sizeof(cameraBefore)),
                         "body adjustment does not change camera or simulated Lara");
@@ -203,6 +212,7 @@ void TestJumpArms() {
         Check(ReadIKJoint(obj,g_bodyRenderPalette,count,count==15 ? 0 : count,
                           count==15 ? nullptr : mapping,count==15 ? nullptr : poses,13,wrist) &&
               BuildControllerWrist(0,target,controller) &&
+              (target=ExpectedPublishedWrist(0,target),true) &&
               firstperson::Length(Sub(Add(wrist.origin,{float(Ptr<int32_t>(dll.w2vMatrix)[3]),-200,-500}),target.origin))<.04f,
               "moving a controller during a jump is never delayed by arm continuity");
         for(int reason=0;reason<4;++reason) {

@@ -215,6 +215,7 @@ struct Config {
     float firstPersonBodyLeanRadiusMetres = .15f;
     float firstPersonBodyFollowSpeedMetres = .9f;
     float firstPersonBodyHandYawWeight = .15f;
+    float firstPersonArmLengthPercent = 100; // Manual arm fit, independent of body height (80..120).
     float firstPersonBodyScale = 0;
     float firstPersonBodyForwardCm = 0; // Cosmetic offset; zero restores the original fit.
     bool firstPersonPhysicalCrouch = true; // TR3 only; opt out in INI.

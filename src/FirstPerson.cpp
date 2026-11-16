@@ -405,6 +405,18 @@ struct PistolArmPose {
     uint64_t serial=0;
     motiongun::Frame joint[6]{};
 } g_pistolArmPose;
+// The last visible body solve supplies reach geometry, not a frozen hand pose.
+// Fresh controller orientation/position is limited against it before firing.
+struct ConnectedWeaponReach {
+    bool valid=false;
+    const uint8_t* item=nullptr;
+    int game=-1,weapon=0,object=-1,level=-1;
+    uint64_t serial=0;
+    double time=0;
+    float heading=0,units=0,bodyOffset=0,armLength=100;
+    motiongun::Vec root{};
+    motiongun::Frame chain[3]{};
+} g_connectedWeaponReach[2];
 bool g_pistolBodyScope=false,g_pistolForearmScope=false;
 bool g_pistolArmSolveReady=false;
 struct PistolRollHistory {
@@ -431,7 +443,7 @@ void ResetControllerBodyAnchor();
 bool BodyControllersStationary();
 bool HasControllerBodyAnchor();
 bool BodyControllersPermitTravel();
-void BodyTrackingOffset(float& right,float& forward);
+void BodyTrackingOffset(float& right,float& forward,bool physical=false);
 firstperson::BodySizeCalibration g_bodySize;
 firstperson::AutoBodyCalibration g_autoBodyCalibration;
 firstperson::TorsoPoseFilter g_torsoPose;
@@ -465,6 +477,7 @@ firstperson::BodyFollowSettings BodyFollowSettings() {
 }
 void ResetBodyFollower() {
     ResetControllerBodyAnchor();
+    for(auto& reach:g_connectedWeaponReach) reach={};
     g_torsoSurface.Reset();
     g_torsoClearance.Reset();
     g_groundTorso.Reset();
@@ -1315,9 +1328,9 @@ void __cdecl Detour_DrawCreatureHD(void* item, int32_t useMeshBits) {
         bool old=g_pistolBodyScope;
         bool oldForearm=g_pistolForearmScope;
         PistolScope(void* drawItem,int32_t masked) {
-            g_pistolBodyScope=!masked && SidearmWeapon();
+            g_pistolBodyScope=!masked && (SidearmWeapon() || MotionReady());
             const uint32_t bits=drawItem ? *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(drawItem)+off::item_mesh_bits) : 0;
-            g_pistolForearmScope=masked && SidearmWeapon() && bits && !(bits&~firstperson::ArmMeshBits);
+            g_pistolForearmScope=masked && (SidearmWeapon() || MotionReady()) && bits && !(bits&~firstperson::ArmMeshBits);
         }
         ~PistolScope() { g_pistolBodyScope=old;g_pistolForearmScope=oldForearm; }
     } pistolScope(item,useMeshBits);
@@ -1375,7 +1388,7 @@ void __cdecl Detour_DrawCreatureHD(void* item, int32_t useMeshBits) {
         const uint32_t saved=bits;
         if (!useMeshBits) {
             if(handsOnly) return;
-            g_pistolBodyScope=SidearmWeapon(); g_pistolArmPose.valid=false;
+            g_pistolBodyScope=MotionReady(); g_pistolArmPose.valid=false;
             bits=bodyMask & ~kHeadMeshBit & ~0x2400u;
             g_bodySkinScope=true;g_bodySkinReady=false;
             const bool previousWristScope=g_bodyWristSeamScope;g_bodyWristSeamScope=true;
@@ -1386,7 +1399,7 @@ void __cdecl Detour_DrawCreatureHD(void* item, int32_t useMeshBits) {
         }
         const uint32_t forearms=saved&0x1200u&bodyMask;
         if (forearms) {
-            g_pistolForearmScope=SidearmWeapon();
+            g_pistolForearmScope=MotionReady();
             bits=forearms;g_bodySkinScope=true;g_bodySkinReady=false;
             g_hDrawCreatureHD.Original<Fn_DrawCreatureHD>()(item,1);
             g_bodySkinScope=g_bodySkinReady=false;bits=saved;g_pistolForearmScope=false;
@@ -1607,7 +1620,7 @@ locomotion::Vec DragBody(uint8_t* item) {
     // displacement here so looking down at an edge cannot leave the collision
     // root behind the rendered body through neck-pivot compensation.
     if(Cfg().firstPersonFullBodyIK && Cfg().firstPersonMovementStabilization)
-        BodyTrackingOffset(pending.x,pending.z);
+        BodyTrackingOffset(pending.x,pending.z,true);
     const float scale = LiveWorldUnitsPerMetre();
     if (!std::isfinite(scale) || scale <= 1) return {};
     // Exclude motion already simulated but not yet displayed by interpolation.
@@ -1975,6 +1988,36 @@ bool UnarmedIKReadyForPass(bool shadow) {
 
 bool UnarmedIKReady() { return UnarmedIKReadyForPass(false); }
 
+void PublishConnectedWeaponReach(uint8_t* item,int hand,const motiongun::Frame (&chain)[3],motiongun::Vec camera) {
+    if(!g_active || !item || !g_boundDll || !g_boundBase || hand<0 || hand>1 || NativeLandingAnimation(item)) return;
+    auto& reach=g_connectedWeaponReach[hand];
+    reach={};reach.valid=true;reach.item=item;reach.game=(g_boundDll->module[4]-L'1');reach.weapon=CurrentMotionWeapon();
+    reach.object=*reinterpret_cast<const int16_t*>(item+off::item_object_number);reach.level=AppFlag(drva::app_off::level);
+    reach.serial=VR().PoseSerial();reach.time=TurnTime();reach.heading=g_heading.base;
+    reach.units=LiveWorldUnitsPerMetre();reach.bodyOffset=Cfg().firstPersonBodyForwardCm;reach.armLength=Cfg().firstPersonArmLengthPercent;
+    const auto& root=*reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos);
+    reach.root={float(root.x_pos),float(root.y_pos),float(root.z_pos)};
+    for(int i=0;i<3;++i) {reach.chain[i]=chain[i];reach.chain[i].origin=Add(chain[i].origin,camera);}
+}
+void LimitConnectedWeaponWrist(uint8_t* item,int hand,motiongun::Frame& wrist) {
+    if(!g_active || !g_boundDll || !g_boundBase || !item || hand<0 || hand>1 || NativeLandingAnimation(item)) return;
+    const auto& reach=g_connectedWeaponReach[hand];
+    const double age=TurnTime()-reach.time;
+    if(!reach.valid || reach.item!=item || reach.game!=(g_boundDll->module[4]-L'1') || reach.weapon!=CurrentMotionWeapon() ||
+       reach.object!=*reinterpret_cast<const int16_t*>(item+off::item_object_number) || reach.level!=AppFlag(drva::app_off::level) ||
+       VR().PoseSerial()<reach.serial || VR().PoseSerial()-reach.serial>1 || age<0 || age>.1 ||
+       reach.units!=LiveWorldUnitsPerMetre() || reach.bodyOffset!=Cfg().firstPersonBodyForwardCm || reach.armLength!=Cfg().firstPersonArmLengthPercent) return;
+    const auto& root=*reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos);
+    const motiongun::Vec position{float(root.x_pos),float(root.y_pos),float(root.z_pos)};
+    if(firstperson::Length(Sub(position,reach.root))>reach.units*2) return;
+    const auto rotation=firstperson::RotationMatrix(firstperson::AxisRotation({0,1,0},
+        firstperson::BodyAngle(g_heading.base-reach.heading)));
+    const motiongun::Frame transport{rotation,Sub(position,Transform(rotation,reach.root))};
+    motiongun::Frame chain[3]{},limited{};
+    for(int i=0;i<3;++i) chain[i]=motiongun::Multiply(transport,reach.chain[i]);
+    if(firstperson::ConnectedArmTarget(chain,wrist,limited,Cfg().firstPersonArmLengthPercent)) wrist=limited;
+}
+
 bool BuildGunPose(int hand, GunPose& out) {
     if (hand < 0 || hand > 1 || (!MotionReady() && !FlareIKReady())) return false;
     auto rejected=[hand](const char* why) {
@@ -1983,6 +2026,7 @@ bool BuildGunPose(int hand, GunPose& out) {
     };
     motiongun::Frame wrist{}; motiongun::Basis controller{};
     if (!BuildControllerWrist(hand,wrist,controller)) return false;
+    LimitConnectedWeaponWrist(*Ptr<uint8_t*>(g_boundDll->laraItem),hand,wrist);
     out.basis=wrist.basis; out.hand=wrist.origin;
     const auto* item=*Ptr<uint8_t*>(g_boundDll->laraItem);
     out.nativeHand=NativeJointPoint(item,hand ? 10 : 13);
@@ -2296,7 +2340,7 @@ void TraceArmGlance(uint8_t* item,const float* joints,int count,int pass) {
 bool PistolBodyPoseMatches(const uint8_t* item,int pass) {
     if(!g_boundDll || !g_boundBase) return false;
     const int status=*Ptr<int16_t>(g_boundDll->lara+2);
-    return (MotionReady() || status==2 || status==3 || g_pistolAnimation.blending) && SidearmWeapon() && g_pistolArmPose.valid &&
+    return (MotionReady() || (SidearmWeapon() && (status==2 || status==3 || g_pistolAnimation.blending))) && g_pistolArmPose.valid &&
         g_pistolArmPose.item==item && g_pistolArmPose.weapon==CurrentMotionWeapon() && g_pistolArmPose.game==(g_boundDll->module[4]-L'1') &&
         g_pistolArmPose.pass==pass && g_pistolArmPose.serial==VR().PoseSerial() &&
         g_pistolArmPose.fraction==*Ptr<int32_t>(g_boundDll->frameFrac);
@@ -2306,7 +2350,7 @@ bool PistolBodyArmPose(uint8_t* item,float* joints,int count,int pass,bool captu
     using namespace motiongun;
     if(!g_boundDll || !g_boundBase) return false;
     const int status=*Ptr<int16_t>(g_boundDll->lara+2);
-    if((!MotionReady() && status!=2 && status!=3 && !g_pistolAnimation.blending) || !SidearmWeapon() || count<15 || count>32) return false;
+    if((!MotionReady() && !(SidearmWeapon() && (status==2 || status==3 || g_pistolAnimation.blending))) || count<15 || count>32) return false;
     const int fraction=*Ptr<int32_t>(g_boundDll->frameFrac);
     if(capture) {
         // Solvers publish the complete chains, including joints omitted from
@@ -2852,6 +2896,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             quiet ? 0.f : g_bodyFollower.stepWeight,
             firstperson::KneeBendDegrees(posed,1),firstperson::KneeBendDegrees(posed,4));
     }
+    Frame reachReference[2][3]{};
     const bool animatedSidearms=SidearmAnimationActive();
     if(animatedSidearms) for(auto& arm:g_jumpArms) arm.Reset();
     // Authored arms travel to/from the holsters on the stabilized body.
@@ -2880,8 +2925,9 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         if(!PrepareJumpArm(item,hand,jumpReference,chain)) return false;
         if(!grip && MotionReady() && CurrentMotionWeapon()==1 &&
            !firstperson::PistolArmReference(posed[7],bind[7],armBind,pistolBodyScale,chain)) return false;
-        auto roll=g_pistolBodyScope ? PistolRollSeed(hand,item) : firstperson::ArmRollContinuity{};
-        if(!firstperson::SolveTrackedArm(chain,target,pole,armBind,changes,true,g_pistolBodyScope ? &roll : nullptr)) return false;
+        for(int i=0;i<3;++i) reachReference[hand][i]=chain[i];
+        auto roll=g_pistolBodyScope && SidearmWeapon() ? PistolRollSeed(hand,item) : firstperson::ArmRollContinuity{};
+        if(!firstperson::SolveConnectedTrackedArm(chain,target,pole,armBind,changes,true,g_pistolBodyScope && SidearmWeapon() ? &roll : nullptr,Cfg().firstPersonArmLengthPercent)) return false;
         if(g_pistolBodyScope) {
             g_pistolRoll.current[hand]=roll;
             g_pistolRoll.minConfidence[hand]=std::min(g_pistolRoll.minConfidence[hand],roll.confidence);
@@ -2916,6 +2962,9 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     for(int i=0;i<count;++i) {
         const int joint=mapping ? mapping[i] : i;
         if(joint>=0 && joint<15) WriteRows(Multiply(correction[joint],ReadRows(joints+i*12)),joints+i*12);
+    }
+    if(!grip && !animatedSidearms) for(int hand=0;hand<2;++hand) {
+        PublishConnectedWeaponReach(item,hand,reachReference[hand],cameraOffset);
     }
     if(g_pistolBodyScope) {
         for(int joint=8;joint<=13;++joint) g_pistolArmPose.joint[joint-8]=posed[joint];
@@ -2977,6 +3026,8 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
     const bool animatedSidearms=!shadow && SidearmAnimationActive();
     if(animatedSidearms) for(auto& arm:g_jumpArms) arm.Reset();
     bool solved[2]{};
+    motiongun::Vec reachCamera[2]{};
+    motiongun::Frame reachReference[2][3]{};
     bool bindReference[2]{};
     for (int hand=0;hand<2;++hand) {
         const int first=hand ? 8 : 11;
@@ -3078,8 +3129,10 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
             const motiongun::Frame jumpReference{firstperson::RotationMatrix(firstperson::AxisRotation({0,1,0},g_heading.base)),Sub(eye,cameraOffset)};
             if(!PrepareJumpArm(item,hand,jumpReference,chain)) return false;
         }
+        reachCamera[hand]=Sub(trackedOrigin,target.origin);
+        for(int i=0;i<3;++i) reachReference[hand][i]=chain[i];
         auto roll=bindReference[hand] ? PistolRollSeed(hand,item) : firstperson::ArmRollContinuity{};
-        if (!firstperson::SolveTrackedArm(chain,target,pole,bind,changes,present[0],bindReference[hand] ? &roll : nullptr)) return false;
+        if (!firstperson::SolveConnectedTrackedArm(chain,target,pole,bind,changes,present[0],bindReference[hand] ? &roll : nullptr,Cfg().firstPersonArmLengthPercent)) return false;
         if(bindReference[hand]) {
             g_pistolRoll.current[hand]=roll;
             g_pistolRoll.minConfidence[hand]=std::min(g_pistolRoll.minConfidence[hand],roll.confidence);
@@ -3119,6 +3172,9 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
         if (index>=0 && solved[index/3]) motiongun::WriteRows(motiongun::Multiply(correction[index],
             motiongun::ReadRows(joints+i*12)),joints+i*12);
         else if(shifted) stabilization::OffsetBodyPalette(joints+i*12,1,meshOffset);
+    }
+    if(!shadow && !animatedSidearms) for(int hand=0;hand<2;++hand) if(solved[hand]) {
+        PublishConnectedWeaponReach(item,hand,reachReference[hand],reachCamera[hand]);
     }
     if(!shadow && g_pistolBodyScope && solved[0] && solved[1]) {
         for(int i=0;i<6;++i) g_pistolArmPose.joint[i]=solvedArms[i];
@@ -5424,6 +5480,7 @@ bool FirstPersonFlareTip(int32_t (&tip)[3]) {
     if(!FlareIKReady()) return false;
     motiongun::Frame wrist{};motiongun::Basis basis{};
     if(!BuildControllerWrist(0,wrist,basis)) return false;
+    LimitConnectedWeaponWrist(*Ptr<uint8_t*>(g_boundDll->laraItem),0,wrist);
     const auto point=motiongun::Transform(wrist,{11,-64,41});
     if(!firstperson::Finite({firstperson::IdentityBasis(),point})) return false;
     tip[0]=int32_t(std::lround(point.x));tip[1]=int32_t(std::lround(point.y));tip[2]=int32_t(std::lround(point.z));

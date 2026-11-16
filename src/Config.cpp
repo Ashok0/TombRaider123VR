@@ -241,6 +241,8 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.firstPersonBodyLeanRadiusMetres = GetFloat(L"FirstPersonBodyLeanRadiusMetres", g_cfg.firstPersonBodyLeanRadiusMetres, ini);
     g_cfg.firstPersonBodyFollowSpeedMetres = GetFloat(L"FirstPersonBodyFollowSpeedMetres", g_cfg.firstPersonBodyFollowSpeedMetres, ini);
     g_cfg.firstPersonBodyHandYawWeight = GetFloat(L"FirstPersonBodyHandYawWeight", g_cfg.firstPersonBodyHandYawWeight, ini);
+    const float armLength=GetFloat(L"FirstPersonArmLengthPercent",100,ini);
+    g_cfg.firstPersonArmLengthPercent=std::isfinite(armLength) ? std::round(std::clamp(armLength,80.f,120.f)) : 100;
     g_cfg.firstPersonBodyScale = GetFloat(L"FirstPersonBodyScale", g_cfg.firstPersonBodyScale, ini);
     const float bodyForward=GetFloat(L"FirstPersonBodyForwardCm",0,ini);
     g_cfg.firstPersonBodyForwardCm=std::isfinite(bodyForward) ? std::round(std::clamp(bodyForward,0.f,20.f)) : 0;

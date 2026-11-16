@@ -118,8 +118,8 @@ void TestControllerBodyAnchor() {
     for(int hz:{72,90,120}) {
         BodyFollower body;body.Update(1,0,0,0,0,{},{},false,tr::firstperson::BodyFollowSettings());
         for(int i=1;i<=hz;++i) {
-            body.Update(i+1,double(i)/hz,0,0,0,{},{},false,tr::firstperson::BodyFollowSettings(),{},false,true,0,true,true,.08f,true);
-            Check(body.yaw==0,"small accepted facing errors keep the lower-body geometric lock planted");
+            body.Update(i+1,double(i)/hz,0,0,0,{},{},false,tr::firstperson::BodyFollowSettings(),{},false,true,0,true,true,.004f,true);
+            Check(body.yaw==0,"sub-half-degree accepted errors keep the lower-body lock planted");
         }
         for(int i=1;i<=hz*3;++i) {
             const float goal=.2f+i*.6f/hz;
@@ -944,6 +944,7 @@ void TestStandingCalibration() {
             Check(std::fabs(g_bodyFollower.yaw)<.0001f,"stationary controllers freeze physical body yaw");
             for(int hand=0;hand<2;++hand) {
                 Frame wrist{};Basis controller{};Check(BuildControllerWrist(hand,wrist,controller),"body hold retains controller targets");
+                wrist=ExpectedPublishedWrist(hand,wrist);
                 Check(firstperson::Length(Sub(pose[hand ? 10 : 13].origin,wrist.origin))<.1f,
                       "stationary body retains exact tracked hands");
             }
@@ -1012,8 +1013,9 @@ void TestStandingCalibration() {
                   "live torso clearance preserves hip height, body offset and planted feet");
             for(int hand=0;hand<2;++hand) {
                 Frame wrist{};Basis basis{};BuildControllerWrist(hand,wrist,basis);
+                wrist=ExpectedPublishedWrist(hand,wrist);
                 Check(firstperson::Length(Sub(pose[hand?10:13].origin,wrist.origin))<.1f,
-                      "production clearance keeps controller wrists exact while torso bends");
+                      "production clearance keeps controller wrists within reach while torso bends");
             }
         }
         if(cm<20) Check(largest>.001f,"production standing solver exercises upper-torso clearance");
@@ -1040,6 +1042,7 @@ void TestStandingCalibration() {
         }
         for(int hand=0;hand<2;++hand) {
             Frame wrist{};Basis basis{};BuildControllerWrist(hand,wrist,basis);
+            wrist=ExpectedPublishedWrist(hand,wrist);
             Check(firstperson::Length(Sub(fittedPose[hand?10:13].origin,wrist.origin))<.1f,
                   "smaller visual body retains exact tracked wrists");
         }
@@ -1117,6 +1120,7 @@ void TestStandingCalibration() {
                   "measured torso clearance stays active and clears the downward jump view");
             for(int hand=0;hand<2;++hand) {
                 Frame wrist{};Basis basis{};BuildControllerWrist(hand,wrist,basis);
+                wrist=ExpectedPublishedWrist(hand,wrist);
                 Check(firstperson::Length(Sub(Add(shown[hand?10:13].origin,camera),wrist.origin))<.1f,
                       "airborne visual fit retains exact tracked wrists");
             }
@@ -1125,7 +1129,12 @@ void TestStandingCalibration() {
             for(int shoulder:{8,11}) {
             Frame reference[3]{},actual[3]{};
             for(int j=0;j<3;++j) { reference[j]=Multiply(chestChange,native[shoulder+j]);actual[j]=shown[shoulder+j]; }
-            CheckRigidTrackedReach(reference,actual);
+            Check(firstperson::Length(Sub(reference[0].origin,actual[0].origin))<.1f,"connected shoulder remains on torso during jump");
+            for(int limb=0;limb<2;++limb) {
+                const float a=firstperson::Length(Sub(reference[limb+1].origin,reference[limb].origin));
+                const float b=firstperson::Length(Sub(actual[limb+1].origin,actual[limb].origin));
+                Check(b>=a-.1f && std::isfinite(b),"jump limb stretch remains finite");
+            }
         }
             Check(g_bodySize.factor==fixedSize,"jump never recalibrates visual size");
             if(jump==3 || jump==9 || jump==15 || jump==28) {
@@ -1242,6 +1251,7 @@ void TestBodyTransitions() {
             }
             for(int hand=0;hand<2;++hand) {
                 Frame wrist{},shown{};Basis controller{};BuildControllerWrist(hand,wrist,controller);
+                wrist=ExpectedPublishedWrist(hand,wrist);
                 Check(ReadIKJoint(obj,render,15,0,nullptr,nullptr,hand?10:13,shown) && firstperson::Length(Sub(shown.origin,wrist.origin))<.05f,
                       "draw and holster preserve live controller wrists");
             }

@@ -390,7 +390,9 @@ void TestResponsiveEntry() {
 #include "body_transition_selftest.h"
 #include "torso_clearance_selftest.h"
 
+#include "connected_reach_selftest.h"
 int main() {
+    BodyRig(1,false);TestConnectedWeaponReach();
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     TestJumpArms();TestConnectedArmMath();
     TestBodyPosition();
