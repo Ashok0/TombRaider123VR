@@ -2,7 +2,8 @@
 // sample writes in GetCollisionInfo: four in TR1/2, six in TR3.
 namespace {
 int eyeSamples=4, blockedEyeSample=-1, eyeObstacle=0, eyeQueryY=0;
-void __cdecl NativeEyeCollision(tr::RoomCollision* coll,int32_t,int32_t y,
+int eyeWallOrigin=0,eyeWallDirection=1,eyeWallDistance=500;
+void __cdecl NativeEyeCollision(tr::RoomCollision* coll,int32_t x,int32_t y,
                                 int32_t,int16_t,int32_t height) {
     eyeQueryY=y;
     Check(height==762,"camera query uses native capsule height");
@@ -20,6 +21,7 @@ void __cdecl NativeEyeCollision(tr::RoomCollision* coll,int32_t,int32_t y,
     if (eyeObstacle==4) coll->hitStatic=1;
     if (eyeObstacle==5) coll->type=8;
     if (eyeObstacle==6) coll->shift[0]=1;
+    if (eyeObstacle==7 && (x-eyeWallOrigin)*eyeWallDirection>=eyeWallDistance) coll->type=8;
 }
 void TestCameraClearance() {
     using namespace tr;
@@ -54,6 +56,31 @@ void TestCameraClearance() {
                   "looking around in an open room never retracts the standing eye");
         }
         testViewRight=testViewForward=testViewRise=0;
+        testConfig.firstPersonWallCollision=true;g_heading.base=0;
+        eyeWallOrigin=body.x_pos;
+        for(int state:{2,3,9,12,15,25,26,27,28,29}) for(int sign:{-1,1}) for(bool wall:{false,true}) {
+            Field<int16_t>(off::item_anim_state)=int16_t(state);eyeWallDirection=sign;eyeObstacle=wall?7:0;eyeWallDistance=500;
+            const auto root=body;
+            for(int offset=480;offset<=550;++offset) {
+                PHD_3DPOS eye{body.x_pos+sign*offset,body.y_pos-701,body.z_pos,0,0,0,0};
+                ClampRenderedHeadToCollision(item,eye);
+                Check(eye.x_pos==body.x_pos+sign*std::min(offset,wall?499:512) && eye.z_pos==body.z_pos,
+                      "jump wall sweep remains continuous when tracked offset crosses its reach limit");
+                Check(eye.y_pos==body.y_pos-701 && !std::memcmp(&root,&body,sizeof(body)),
+                      "wall reach limiting preserves jump height and native root");
+            }
+            if(wall) {
+                eyeWallDistance=100;
+                for(int offset=130;offset<240;++offset) {
+                    PHD_3DPOS eye{body.x_pos+sign*offset,body.y_pos-701,body.z_pos,0,0,0,0};
+                    ClampRenderedHeadToCollision(item,eye);
+                    Check(eye.x_pos==body.x_pos+sign*99,
+                          "jump wall contact cannot retreat in coarse 16-unit increments");
+                }
+            }
+        }
+        Field<int16_t>(off::item_anim_state)=2;eyeObstacle=0;
+
         for (int sample=0;sample<eyeSamples;++sample) for (int obstacle=1;obstacle<=6;++obstacle) {
             blockedEyeSample=sample; eyeObstacle=obstacle;
             PHD_3DPOS eye{74901,2371,30921,0,0,0,0};

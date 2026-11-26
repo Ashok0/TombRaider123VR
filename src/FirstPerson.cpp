@@ -772,21 +772,9 @@ bool CanModifyGroundMotion(const uint8_t* item) {
 // space for both eyes and the near plane at the last clear point.
 void ClampHeadToCollision(const uint8_t* item, const int32_t body[3],
                           int32_t head[3], double eyeY, int capsuleHeight=762) {
-    const int32_t dx = head[0] - body[0], dz = head[2] - body[2];
-    const float distance = std::hypot(float(dx), float(dz));
-    if (distance < 1.0f) return;
-    if (distance > 512.0f) {
-        head[0] = body[0];
-        head[2] = body[2];
-        return;
-    }
-
-    const int steps = std::clamp(static_cast<int>(std::ceil(distance / 16.0f)), 1, 32);
-    int32_t clearX = body[0], clearZ = body[2];
     const int16_t room = *reinterpret_cast<const int16_t*>(item + off::item_room_number);
-    for (int i = 1; i <= steps; ++i) {
-        const int32_t x = body[0] + static_cast<int32_t>(int64_t(dx) * i / steps);
-        const int32_t z = body[2] + static_cast<int32_t>(int64_t(dz) * i / steps);
+    firstperson::ClampEyeToWall(body,head,
+        [&](int32_t x,int32_t z,int32_t clearX,int32_t clearZ) {
         RoomCollision coll{};
         coll.radius = 64;
         // Eye clearance must not treat the empty space over a ledge as a wall.
@@ -800,16 +788,10 @@ void ClampHeadToCollision(const uint8_t* item, const int32_t body[3],
         reinterpret_cast<Fn_GetCollisionInfo>(g_boundBase + g_boundDll->getCollisionInfo)(
             &coll, x, body[1], z, room, capsuleHeight);
         const int sampleCount = g_boundDll->module[4] == L'3' ? 6 : 4;
-        if (firstperson::EyeBlocked(coll.floorSamples, sampleCount, body[1], eyeY, coll.hitStatic, capsuleHeight) ||
+        return firstperson::EyeBlocked(coll.floorSamples, sampleCount, body[1], eyeY, coll.hitStatic, capsuleHeight) ||
             coll.type == 8 || coll.type == 16 || coll.type == 32 ||
-            coll.shift[0] || coll.shift[2]) {
-            head[0] = clearX;
-            head[2] = clearZ;
-            return;
-        }
-        clearX = x;
-        clearZ = z;
-    }
+            coll.shift[0] || coll.shift[2];
+    });
 }
 
 bool Anchor(PHD_3DPOS& pose) {
@@ -2129,6 +2111,16 @@ bool BodyVisualOffsetApplies(const uint8_t* item) {
          g_bodyWallOffset.x!=0 || g_bodyWallOffset.z!=0);
 }
 
+// Ladder contacts remain native. Carry camera retraction in the chest/arm
+// clearance, rather than translating the entire climbing skeleton off its rungs.
+void ApplyBodyWallClearance(const uint8_t* item,locomotion::Vec offset) {
+    g_bodyWallOffset=offset;
+    if(item && IsLadder(item)) {
+        g_ladderTorsoOffset=g_ladderTorsoOffset+offset;
+        g_bodyWallOffset={};
+    }
+}
+
 locomotion::Vec BodyRenderOffset() {
     return g_bodyVisualOffset+g_bodyWallOffset;
 }
@@ -3246,10 +3238,11 @@ bool ApplyLadderTorsoClearance(uint8_t* item,float* joints,int count) {
                 original[i]={firstperson::IdentityBasis(),motiongun::Add(original[reference].origin,
                     motiongun::Sub(NativeJointPoint(item,first+i),world))};
         }
-        // Keep the chest clear, but do not drag shoulders beyond the arms'
-        // native reach. Moving a nearly straight arm back used to stretch it.
-        const Frame armShift{shift.basis,Scale(shift.origin,
-            firstperson::ArmClearanceFraction(original,shift.origin))};
+        // Shoulders share the chest's full clearance transform. Limiting
+        // shoulder travel by native arm reach separates the upper arms from
+        // the moved torso. The anchored solve may extend the limb axially;
+        // native rung position/orientation and hand size remain exact.
+        const Frame armShift=shift;
         for(int i=0;i<3;++i) chain[i]=Multiply(armShift,original[i]);
         if(!firstperson::SolveArm(chain,original[2],motiongun::Sub(original[1].origin,original[0].origin),
                                  changes,nullptr,nullptr,false)) return false;
@@ -4975,7 +4968,7 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
             FitBodyToRenderedEye(item, *pose, animatedHead);
             const locomotion::Vec unclampedEye{float(pose->x_pos),float(pose->z_pos)};
             ClampRenderedHeadToCollision(item, *pose);
-            g_bodyWallOffset=locomotion::Vec{float(pose->x_pos),float(pose->z_pos)}-unclampedEye;
+            ApplyBodyWallClearance(item,locomotion::Vec{float(pose->x_pos),float(pose->z_pos)}-unclampedEye);
             ClampLowAnimationCameraToFloor(item, *pose);
             g_mountCamera.Presented({float(pose->x_pos),float(pose->y_pos),float(pose->z_pos)},mountCameraTime);
             g_scenePose=*pose;

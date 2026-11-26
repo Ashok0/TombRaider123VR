@@ -171,22 +171,34 @@ void TestCollectionIKParity() {
             testConfig.firstPersonInteractionAnchorZ=0;
             PHD_3DPOS eye{};Check(Anchor(eye),"ladder anchor valid");
             Check(g_ladderTorsoOffset.z==(game==1 ? 0.f : -80.f),"80-unit ladder clearance excludes TR1 reused states");
+            if(game!=1) ApplyBodyWallClearance(item,{0,-48});
+            Check(g_bodyWallOffset.x==0 && g_bodyWallOffset.z==0,"ladder wall correction keeps native feet and grip frame");
             const auto before=ReadRows(ikNative+7*12);
             Detour_GetJoints(item);const auto* palette=FirstPersonBodySkin(mask);
             Check(palette && !std::memcmp(palette,ikNative,7*12*sizeof(float)),"ladder pelvis and leg animation remain authored");
-            Check(std::fabs(palette[7*12+11]-before.origin.z-(game==1 ? 0.f : -80.f))<.001f,
+            Check(std::fabs(palette[7*12+11]-before.origin.z-(game==1 ? 0.f : -128.f))<.001f,
                   "ladder torso moves behind eye only in ladder games");
             for(int first:{8,11}) {
                 const auto shoulder=ReadRows(palette+first*12),elbow=ReadRows(palette+(first+1)*12),hand=ReadRows(palette+(first+2)*12);
                 const auto a=ReadRows(ikNative+first*12),b=ReadRows(ikNative+(first+1)*12),c=ReadRows(ikNative+(first+2)*12);
                 Check(Dot(Sub(hand.origin,c.origin),Sub(hand.origin,c.origin))<.01f && WristBasisError(hand.basis,c.basis)<.001f,
                       "ladder hand preserves native rung grip and rotation");
-                Check(std::fabs(std::sqrt(Dot(Sub(elbow.origin,shoulder.origin),Sub(elbow.origin,shoulder.origin)))-
-                                std::sqrt(Dot(Sub(b.origin,a.origin),Sub(b.origin,a.origin))))<.01f,
-                      "ladder shoulders never stretch upper arm");
-                Check(std::fabs(std::sqrt(Dot(Sub(hand.origin,elbow.origin),Sub(hand.origin,elbow.origin)))-
-                                std::sqrt(Dot(Sub(c.origin,b.origin),Sub(c.origin,b.origin))))<.01f,
-                      "ladder shoulders never stretch forearm");
+                const motiongun::Vec shift{0,0,game==1 ? 0.f : -128.f};
+                Check(Length(Sub(shoulder.origin,Add(a.origin,shift)))<.01f,
+                      "ladder shoulders share the torso clearance and remain attached");
+                const Frame native[3]={a,b,c},solved[3]={shoulder,elbow,hand};
+                for(int segment=0;segment<2;++segment) {
+                    Frame inverse{};Check(Inverse(native[segment],inverse),"native ladder arm is invertible");
+                    Check(Length(Sub(Transform(solved[segment],Transform(inverse,native[segment+1].origin)),solved[segment+1].origin))<.01f,
+                          "ladder elbow and wrist seams remain connected");
+                    motiongun::Vec axis{},across{};
+                    Unit(Sub(native[segment+1].origin,native[segment].origin),axis);
+                    Unit(Cross(axis,std::fabs(axis.x)<.8f ? motiongun::Vec{1,0,0} : motiongun::Vec{0,1,0}),across);
+                    const auto change=Multiply(solved[segment],inverse);
+                    Check(std::fabs(Length(Transform(change.basis,across))-1.f)<.001f &&
+                          std::fabs(Length(Transform(change.basis,Cross(axis,across)))-1.f)<.001f,
+                          "ladder arm extension preserves mesh thickness");
+                }
             }
             *Ptr<int32_t>(dll.renderPass)=4;Detour_GetJoints(item);
             Check(!std::memcmp(Ptr<float>(dll.joints),ikNative,sizeof(ikNative)),"ladder shadow preserves entire native skeleton");
