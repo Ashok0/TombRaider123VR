@@ -68,6 +68,14 @@ struct ControllerBodyAnchor {
         const Vec pair=Sub(right,left);placementFacing=std::atan2(pair.x,pair.z);
     }
     void Reset() { *this={}; }
+    float TrackingYaw(const BodyFollower& follower,double now,float headYaw) const {
+        // Crouched weapon passes can draw only the hands, leaving the body
+        // follower valid but unsampled. Its old yaw must not overwrite turns
+        // accepted while the mesh is hidden. Match the follower's own expiry.
+        if(follower.valid && now>=follower.time && now-follower.time<=.25)
+            return follower.TrackingYaw();
+        return valid ? (heading.active ? heading.target : yaw) : headYaw;
+    }
     void Update(uint64_t frame,double now,Vec eye,Vec left,Vec right,float artificial,float bodyYaw,bool tracked,bool walking,float headYaw=0,float neckMetres=.15f,Vec headForward={},float physicalHeightDrop=0,bool allowBodyTurn=true) {
         if(!tracked || !Finite({IdentityBasis(),eye}) || !Finite({IdentityBasis(),left}) ||
            !Finite({IdentityBasis(),right}) || !Finite({IdentityBasis(),headForward}) || !std::isfinite(now+artificial+bodyYaw+headYaw+neckMetres)) {Reset();return;}

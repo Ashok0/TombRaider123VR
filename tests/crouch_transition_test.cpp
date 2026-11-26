@@ -79,5 +79,52 @@ int main() {
         testViewRise=0;
         Check(!FirstPersonPhysicalDuck() && !HidePhysicalCrouchBody(item),"TR1/2 standing restores physical body");
     }
+    constexpr float kPi=3.14159265358979323846f;
+    // Armed crouch draws only hands. Exercise the production tracking adapter
+    // while no body palette updates, then resume the standing follower.
+    for(int which:{1,2,3}) for(int hz:{60,90,120}) for(float sign:{-1.f,1.f}) {
+        TransitionSetup(2,0,0,true,which);g_heading.base=0;
+        g_controllerBodyAnchor.Reset();g_bodyFollower.Reset();
+        trackingtest::Clock clock;
+        const auto sample=[&](float yaw,float drop,bool render,float glance=0.f) {
+            clock.Advance(1./hz);++VR().m_poseSerial;testHeadYaw=yaw+glance;testViewRise=-drop;
+            VR().m_poseValid=true;
+            VR().m_rawHeadPose={};VR().m_rawHeadPose.m[1][1]=1;
+            VR().m_rawHeadPose.m[0][0]=VR().m_rawHeadPose.m[2][2]=std::cos(testHeadYaw);
+            VR().m_rawHeadPose.m[0][2]=-std::sin(testHeadYaw);VR().m_rawHeadPose.m[2][0]=std::sin(testHeadYaw);
+            const auto eye=motiongun::Add(firstperson::YawVector({0,1.7f,.15f},yaw),{0,-drop,0});
+            const auto left=motiongun::Add(firstperson::YawVector({-.2f,1.25f,.35f},yaw),{0,-drop,0});
+            const auto right=motiongun::Add(firstperson::YawVector({.2f,1.25f,.35f},yaw),{0,-drop,0});
+            auto position=[](vr::HmdMatrix34_t& pose,motiongun::Vec p) {
+                pose.m[0][3]=p.x;pose.m[1][3]=p.y;pose.m[2][3]=-p.z;
+            };
+            position(VR().m_rawHeadPose,eye);
+            position(testControllerPose[0],left);position(testControllerPose[1],right);
+            UpdateControllerBodyAnchor();
+            const auto& anchor=g_controllerBodyAnchor;
+            if(render) g_bodyFollower.Update(VR().PoseSerial(),TurnTime(),0,anchor.yaw,yaw+glance,
+                {},{},false,BodyFollowSettings(),anchor.head,false,true,0,anchor.held,true,
+                anchor.heading.active ? anchor.heading.target : NAN,anchor.rotating);
+        };
+        for(int i=0;i<hz;++i) sample(0,0,true);
+        Field<int16_t>(18)=Field<int16_t>(20)=which==3 ? 71 : 2;
+        for(int i=0;i<hz;++i) sample(0,.65f,false);
+        for(int i=1;i<=hz*4;++i) sample(sign*kPi*i/(hz*4),.65f,false);
+        for(int i=0;i<hz;++i) sample(sign*kPi,.65f,false);
+        Check(g_bodyFollower.valid && std::fabs(g_bodyFollower.yaw)<.001f,
+            "hidden crouch fixture retains a stale but valid body palette");
+        Field<int16_t>(18)=Field<int16_t>(20)=2;
+        for(int i=0;i<hz;++i) sample(sign*kPi,0,true);
+        Check(std::fabs(firstperson::BodyAngle(g_bodyFollower.yaw-sign*kPi))<.2f,
+            "standing restores the accepted crouched turn through the production tracking adapter");
+        const float held=g_bodyFollower.yaw;
+        for(int i=0;i<hz*2;++i) sample(sign*kPi,0,true,.8f*std::sin(kPi*i/(hz*2)));
+        Check(std::fabs(firstperson::BodyAngle(g_bodyFollower.yaw-held))<.001f,
+            "head-only glances after standing cannot spend the crouched turn again");
+        for(int i=1;i<=hz*4;++i) sample(sign*kPi*(1+float(i)/(hz*4)),0,true);
+        for(int i=0;i<hz;++i) sample(sign*2*kPi,0,true);
+        Check(std::fabs(firstperson::BodyAngle(g_bodyFollower.yaw))<.2f,
+            "the next standing physical turnaround retains normal response");
+    }
     std::printf("PASS: %d focused crouch-transition checks (TR3 fix, TR1/2 guards)\n",checks);
 }
