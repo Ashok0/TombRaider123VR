@@ -3953,3 +3953,26 @@ checks, climbing contacts, turn-pivot replay, and `tests\build_nov27_port_tests.
 for production room-scale legs, jump blending, crouch recovery, calibration and
 holster input. Both 15- and 32-bone body palettes and 60/90/120 Hz updates are covered
 where relevant. These are automated checks; headset confirmation is still needed.
+
+
+### Crate faces and carried tracking displacement (2026-11-27)
+
+With `FirstPersonWallCollision=0`, the camera sweep previously excluded all HMD
+translation. The reported TR5 crate encounter retained roughly 35 cm of tracking
+displacement: the base camera stopped at the face, then stereo added the retained
+displacement beyond it. Its world direction made one face appear protected while
+another allowed stick-driven clipping.
+
+The sweep now includes the carried body displacement identified by the existing
+controller/body anchor. Independent head-only leaning remains outside the sweep.
+The correction survives stopping the stick, retains the 56-unit horizontal reserve,
+and leaves camera height, native root collision and calibration unchanged. This
+uses each game's geometry queries rather than crate/level-specific exceptions.
+`fp-wall` diagnostics report protected displacement, free lean and camera correction.
+
+Crate-face regression coverage includes four faces and diagonals, rotated tracking
+frames, raised floors, static meshes and wall shifts, standing/walking/jump states,
+native crouch where supported, stereo repeats, and head-only leaning after stopping.
+The pre-fix TR4/5 function fails the same regression. Automated checks establish the
+covered behavior; the reported encounter still needs headset confirmation. Deliberate
+physical leaning remains able to cross geometry while its collision option is off.

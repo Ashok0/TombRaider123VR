@@ -4815,13 +4815,24 @@ void ClampRenderedHeadToCollision(const uint8_t* item, PHD_3DPOS& pose) {
         VR().FirstPersonViewOffset(tracked.x, tracked.z);
         tracked = locomotion::Rotate(tracked, g_heading.base) * LiveWorldUnitsPerMetre();
     }
-    if (!std::isfinite(tracked.x) || !std::isfinite(tracked.z) ||
-        std::fabs(tracked.x)>4096 || std::fabs(tracked.z)>4096) return;
+    // Free leaning excludes only head movement relative to the body. A
+    // retained room-scale/body offset is also carried by stick movement; if
+    // added after this sweep it can put the final view through one wall face.
+    locomotion::Vec protectedTracking=Cfg().firstPersonWallCollision ? tracked : locomotion::Vec{};
+    if(!Cfg().firstPersonWallCollision && Cfg().positionalTracking && Cfg().firstPersonHeadTranslation &&
+       Cfg().firstPersonMovementStabilization && Cfg().firstPersonFullBodyIK && HasControllerBodyAnchor()) {
+        BodyTrackingOffset(protectedTracking.x,protectedTracking.z);
+        protectedTracking=locomotion::Rotate(protectedTracking,g_heading.base)*LiveWorldUnitsPerMetre();
+    }
+    if (!std::isfinite(protectedTracking.x) || !std::isfinite(protectedTracking.z) ||
+        !std::isfinite(tracked.x) || !std::isfinite(tracked.z) ||
+        std::fabs(tracked.x)>4096 || std::fabs(tracked.z)>4096 ||
+        std::fabs(protectedTracking.x)>4096 || std::fabs(protectedTracking.z)>4096) return;
     // Always protect the base camera; optional tracked clearance adds the
     // physical lean to this sweep instead of bypassing collision altogether.
     const bool collideTracking=Cfg().firstPersonWallCollision;
-    const int32_t offsetX = collideTracking ? static_cast<int32_t>(std::lround(tracked.x)) : 0;
-    const int32_t offsetZ = collideTracking ? static_cast<int32_t>(std::lround(tracked.z)) : 0;
+    const int32_t offsetX = static_cast<int32_t>(std::lround(protectedTracking.x));
+    const int32_t offsetZ = static_cast<int32_t>(std::lround(protectedTracking.z));
     int32_t renderedHead[3] = {pose.x_pos + offsetX, pose.y_pos,
                                pose.z_pos + offsetZ};
     double eyeY = pose.y_pos;
@@ -4870,8 +4881,18 @@ void ClampRenderedHeadToCollision(const uint8_t* item, PHD_3DPOS& pose) {
         clampVertical(body[0],body[2]);
     ClampHeadToCollision(item, body, renderedHead, collideTracking ? eyeY : double(pose.y_pos),capsuleHeight);
     if (collideTracking && crouch) clampVertical(renderedHead[0],renderedHead[2]);
-    // Undo only tracking included in the sweep; free physical leaning remains
-    // entirely outside the base-camera correction applied by stereo later.
+    // Undo protected body tracking; stereo adds full tracking later, including
+    // the independent head-only lean which remains free.
+    if(Cfg().firstPersonDriftLog && (renderedHead[0]-offsetX!=pose.x_pos || renderedHead[2]-offsetZ!=pose.z_pos)) {
+        static uint64_t nextWallLog=0;const auto now=GetTickCount64();
+        if(now>=nextWallLog) {
+            nextWallLog=now+500;
+            LogF("fp-wall: state=%d tracked=(%.1f,%.1f) protected=(%.1f,%.1f) free-lean=(%.1f,%.1f) correction=(%.1f,%.1f)",
+                state,tracked.x,tracked.z,protectedTracking.x,protectedTracking.z,
+                tracked.x-protectedTracking.x,tracked.z-protectedTracking.z,
+                double(renderedHead[0])-offsetX-pose.x_pos,double(renderedHead[2])-offsetZ-pose.z_pos);
+        }
+    }
     pose.x_pos = renderedHead[0] - offsetX;
     pose.z_pos = renderedHead[2] - offsetZ;
     if (g_blockCamera.collision)
