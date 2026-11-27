@@ -59,13 +59,17 @@ void TestClimbingArms() {
             *reinterpret_cast<int*>(geom+28)=count;*reinterpret_cast<int**>(geom+48)=mapping;
             *reinterpret_cast<float**>(geom+72)=poses;
         }
-        for(int state:{10,30,31,19,54,75,76,77,78,79,82,83}) {
+        for(int state:{10,30,31,19,54,55,58,75,76,77,78,79,82,83}) {
             if(game!=3 && state>=75) continue;
+            if((state==55 && game==1) || (state==58 && game!=1)) continue;
             Field<int16_t>(off::item_anim_state)=Field<int16_t>(off::item_goal_state)=int16_t(state);
             Check(FullBodyGripState(item) && FullBodyIKReady(),"every ledge and TR3 monkey movement state retains grip IK");
             Check(FirstPersonBodyMask(item)==(locomotion::IsLedgeMountState(state,game) ? HandMeshBits : ArmMeshBits),
                 "mounts retain their existing mask; hanging and monkey traversal show only the arms");
+            for(float retreat:{0.f,48.f,512.f})
             for(V headOffset:{V{0,0,0},{.35f,.2f,-.3f},{-.35f,-.2f,.3f}}) {
+                g_scenePose.z_pos=-int32_t(retreat);ApplyBodyWallClearance(item,{0,-retreat});
+                Check(g_bodyWallOffset.x==0 && g_bodyWallOffset.z==0,"camera retraction cannot shift native ledge contacts");
                 testViewRight=headOffset.x;testViewRise=headOffset.y;testViewForward=headOffset.z;
                 uint8_t savedItem[sizeof(item)]{};std::memcpy(savedItem,item,sizeof(item));
                 float firstEye[384]{};
@@ -75,12 +79,17 @@ void TestClimbingArms() {
                     Detour_GetJoints(item);
                     uint32_t mask=0;const auto* palette=FirstPersonBodySkin(mask);
                     Check(palette && g_torsoPose.lastGrip,"grip solver stays active through movement animation states");
+                    Frame chest{},inverseChest{};
+                    Check(ReadIKJoint(obj,palette,count,count>15?count:0,count>15?mapping:nullptr,
+                        count>15?poses:nullptr,7,chest) && Inverse(native[7],inverseChest),"climbing chest is readable");
                     for(int hand=0;hand<2;++hand) {
                         const int first=hand?8:11;Frame chain[3]{};
                         for(int j=0;j<3;++j) Check(ReadIKJoint(obj,palette,count,count>15?count:0,
                             count>15?mapping:nullptr,count>15?poses:nullptr,first+j,chain[j]),"rendered grip joints are valid");
                         Check(Length(Sub(chain[2].origin,native[first+2].origin))<.01f &&
                             WristBasisError(chain[2].basis,native[first+2].basis)<.0001f,"grip wrist keeps native world contact and orientation");
+                        Check(Length(Sub(chain[0].origin,Transform(Multiply(chest,inverseChest),native[first].origin)))<.02f,
+                            "ledge shoulders follow their chest sockets at every reach");
                         for(int j=0;j<2;++j) Check(std::fabs(Length(Sub(chain[j+1].origin,chain[j].origin))-
                             Length(Sub(native[first+j+1].origin,native[first+j].origin)))<.02f,"production climbing palette preserves arm lengths");
                     }

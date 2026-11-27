@@ -52,6 +52,9 @@ struct ControllerBodyAnchor {
     float base=0,yaw=0,height=0,motionYaw=0;
     int reason=0;float handTravel[2]{};
     Vec visualHead{},visualOffset{},visualCorrection{};
+    // Final horizontal mesh placement is separate from the posture solver's
+    // established anchor. Cosmetic turn centering must not change hip height.
+    Vec renderHead{},renderOffset{};
     Vec hands[2]{},sampleHands[2]{},sampleEye{},offset{},head{},motionEye{},consumedTravel{};
     float sampleHeadYaw=0,sampleGazeYaw=0;double headOnlySince=-1;
     Vec placementHands[2]{},placementEye{},placementNeck{},placementAnchor{},neutralEyeOffset{};
@@ -94,11 +97,14 @@ struct ControllerBodyAnchor {
         if(valid && serial==frame && artificial==base) return;
         const bool turn=valid && std::fabs(BodyAngle(artificial-base))>1.e-6f;
         if(!valid || now<time || now-time>.5 || turn) {
-            // Stick yaw changes the world/tracking transform, not the inferred
-            // player position. Preserve the rendered pivot in world space as
-            // VRSystem counter-rotates the eye's pending tracking offset.
+            // This correction is the body-to-eye separation in tracking space.
+            // Keep it in that basis so artificial yaw carries the body with the
+            // eye. Counter-rotating it pins the correction in world space and
+            // makes the mesh drift sideways until each full revolution.
+            // Only VRSystem's pending eye translation is counter-rotated.
             const bool carryVisual=turn && now>=time && now-time<=.5;
-            const Vec carriedOffset=carryVisual ? YawVector(visualOffset,BodyAngle(base-artificial)) : Vec{};
+            const Vec carriedOffset=carryVisual ? visualOffset : Vec{};
+            const Vec carriedRenderOffset=carryVisual ? renderOffset : Vec{};
             const Vec calibratedEyeOffset=neutralEyeOffset;
             *this={};valid=true;held=true;serial=frame;time=moved=referenceTime=rotated=now;base=artificial;
             // Recentring while looking down makes calibrated height drop zero.
@@ -112,6 +118,7 @@ struct ControllerBodyAnchor {
                 visualOffset=carriedOffset;visualHead=Sub(eye,visualOffset);
                 visualCorrection=Sub(visualHead,head);neutralEyeOffset=calibratedEyeOffset;
             }
+            renderOffset=carriedRenderOffset;renderHead=Sub(eye,renderOffset);
             motionPivot=Sub(head,YawVector({0,0,std::clamp(neckMetres,0.f,.4f)},bodyYaw));yaw=bodyYaw;height=eye.y;reason=turn ? 4 : 0;
             CapturePlacement(eye,walkEye,left,right,headYaw,neckOffset);
             stepIntent.Capture(walkEye,left,right,now);
@@ -444,6 +451,7 @@ struct ControllerBodyAnchor {
         // Cosmetic centering must never alter the physical anchor consumed by
         // collision/roomscale movement. Preserve its independent lean history.
         const bool visualTravel=translation || (translating && translationCoherent && freshHands && !quietHands);
+        const Vec previousVisualHead=visualHead;
         if(walking || Length(headForward)<=.1f) {
             visualCorrection={};visualHead=head;
         } else if(visualTravel || rotation || recoveringOpposed) {
@@ -458,6 +466,17 @@ struct ControllerBodyAnchor {
             if(distance>0) visualHead=Add(visualHead,Scale(travel,std::min(distance,limit)/distance));
         }
         visualOffset=Flat(Sub(eye,visualHead));
+        // Carry the old posture anchor's movement, then retire turn residuals
+        // only in the final render placement. Neither this correction nor its
+        // height can feed back into body size, standing contacts or crouching.
+        renderHead=Add(renderHead,Flat(Sub(visualHead,previousVisualHead)));
+        if(rotation || visualTravel || walking) {
+            const Vec target=rotation ? Add(walkEye,YawVector(neutralEyeOffset,bodyYaw)) : visualHead;
+            const Vec gap=Flat(Sub(target,renderHead));const float distance=Length(gap);
+            const float limit=currentHeadTravel+(rotation ? 1.35f : .5f)*dt;
+            if(distance>0) renderHead=Add(renderHead,Scale(gap,std::min(distance,limit)/distance));
+        }
+        renderOffset=Flat(Sub(eye,renderHead));
     }
 };
 }

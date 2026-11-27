@@ -6,6 +6,7 @@ int eyeWallOrigin=0,eyeWallDirection=1,eyeWallDistance=500;
 void __cdecl NativeEyeCollision(tr::RoomCollision* coll,int32_t x,int32_t y,
                                 int32_t,int16_t,int32_t height) {
     eyeQueryY=y;
+    Check(coll->radius==tr::firstperson::EyeWallRadius || coll->radius==64,"horizontal eye radius is 56; vertical probes retain 64");
     Check(height==762,"camera query uses native capsule height");
     for (int i=0;i<eyeSamples;++i) {
         coll->floorSamples[3*i]=0;
@@ -28,13 +29,15 @@ void TestCameraClearance() {
     for (int game:{1,2,3}) {
         Reset(2,{},true);
         dll.module=game==1 ? L"tomb1.dll" : game==2 ? L"tomb2.dll" : L"tomb3.dll";
-        // A synthetic module base lets the production callback resolve directly.
-        g_boundBase=reinterpret_cast<uint64_t>(&NativeEyeCollision);
-        const auto fracAddress=reinterpret_cast<uint64_t>(module+200);
-        Check(fracAddress>=g_boundBase && fracAddress-g_boundBase<=UINT32_MAX,
-              "synthetic collision callback and frame fraction fit in one module");
-        dll.getCollisionInfo=0;
-        dll.frameFrac=uint32_t(fracAddress-g_boundBase);
+        // Keep every game-data RVA backed by the fixture when resolving the
+        // real callback. Pointing Lara's state at callback machine code can
+        // incorrectly disable the standing collision path.
+        const auto oldBase=g_boundBase;
+        g_boundBase=reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr));
+        for(auto* offset:{&dll.laraItem,&dll.camera,&dll.analogInput,&dll.input,&dll.lara})
+            *offset=uint32_t(oldBase+*offset-g_boundBase);
+        dll.getCollisionInfo=uint32_t(reinterpret_cast<uint64_t>(&NativeEyeCollision)-g_boundBase);
+        dll.frameFrac=uint32_t(reinterpret_cast<uint64_t>(module+200)-g_boundBase);
         *Ptr<int32_t>(dll.frameFrac)=128;
         auto& body=Field<PHD_3DPOS>(off::item_pos);
         body={75000,3072,31000,0,0,0,0};

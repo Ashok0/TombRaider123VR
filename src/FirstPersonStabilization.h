@@ -188,26 +188,54 @@ struct MountCameraTransition {
     }
 };
 // Smooth stance height relative to the body, leaving native vertical travel intact.
+struct GripEyeAlignment {
+    bool active=false;
+    double start=0,time=0;
+    float applied=0;
+    locomotion::Vec offset{};
+    void Reset() { *this={}; }
+    locomotion::Vec Consume(bool contact,bool enteringAllowed,locomotion::Vec bodyOffset,double now) {
+        if(!contact || !std::isfinite(now+bodyOffset.x+bodyOffset.z) ||
+           (active && (now<time || now-time>.5))) { Reset();return {}; }
+        if(!active) {
+            if(!enteringAllowed || locomotion::Length(bodyOffset)>1) return {};
+            active=true;start=now;offset=bodyOffset;
+        }
+        time=now;
+        const float t=float(std::clamp((now-start)/.18,0.,1.));
+        const float weight=t*t*(3-2*t);
+        const auto consumed=offset*(weight-applied);applied=weight;
+        return consumed;
+    }
+};
+
+// Smooth only the stance-height change, never physical tracking or collision
+// movement. Crouched animation bob is replaced by a fixed low eye height.
 struct StanceEye {
-    bool valid=false,transition=false;
-    float height=0;
-    double time=0;
+    bool valid=false,transition=false,crouch=false,blending=false;
+    float height=0,from=0,goal=0;
+    double time=0,start=0;
     void Reset() { *this={}; }
     float Apply(float target,bool crouched,double now) {
-        if(!valid || !std::isfinite(now) || now<time) {
-            valid=true;height=target;time=now;transition=crouched;return height;
+        if(!valid || !std::isfinite(now+target) || now<time) {
+            valid=true;height=from=goal=target;time=start=now;
+            crouch=transition=crouched;blending=false;return height;
         }
-        if(crouched || transition) {
-            const float step=float(std::clamp(now-time,0.0,.05))*3000.f;
-            height+=std::clamp(target-height,-step,step);
-            transition=crouched || height!=target;
-        } else height=target;
+        if(crouched!=crouch || ((crouched || blending) && target!=goal)) {
+            from=height;goal=target;start=now;blending=true;crouch=crouched;
+        }
+        if(blending) {
+            // The same rendered height drives body posture. A bounded eased
+            // rise replaces the near-instant camera step followed by IK lag.
+            const float t=float(std::clamp((now-start)/(crouched ? .20 : .32),0.,1.));
+            height=from+(goal-from)*t*t*(3-2*t);
+            if(t>=1) {height=goal;blending=false;}
+        } else height=goal=target;
+        transition=crouched || blending;
         time=now;return height;
     }
 };
 
-// Keep a standing eye reference across grounded animation frames. Physical
-// body turns do not rotate this offset a second time; artificial turns do.
 struct GroundEye {
     bool valid = false;
     Point local{};

@@ -153,10 +153,16 @@ void TestCrouchParity() {
     }
     stabilization::StanceEye stance;
     Check(stance.Apply(-701,false,0)==-701,"stance starts at native standing height");
-    Check(std::fabs(stance.Apply(-336,true,.01)+671)<.01f,"crouch entry height is rate limited");
-    for (int i=2;i<=20;++i) stance.Apply(-336,true,i*.01);
+    Check(stance.Apply(-336,true,.01)==-701,"button crouch starts without a camera snap");
+    float last=stance.height;
+    for(int i=2;i<=22;++i) {
+        const float next=stance.Apply(-336,true,i*.01);
+        Check(next>=last && next<=-336,"crouch entry eases monotonically to capsule height");last=next;
+    }
     Check(stance.height==-336,"stance converges to crouch capsule eye height");
-    Check(std::fabs(stance.Apply(-701,false,.21)+366)<.01f,"standing exit height is rate limited");
+    Check(stance.Apply(-701,false,.23)==-336,"standing starts at the crouched camera height");
+    Check(stance.Apply(-701,false,.39)<-450 && stance.height>-580,"standing camera is midway through its eased rise");
+    Check(stance.Apply(-701,false,.56)==-701 && !stance.transition,"standing camera settles after 320 milliseconds");
     stance.Reset();Check(stance.Apply(-701,false,1)==-701,"view reset discards crouch smoothing history");
 
     CrouchSetup(80,0);

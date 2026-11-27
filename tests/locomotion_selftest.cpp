@@ -67,7 +67,7 @@ void SetAppFlagBits(uint32_t offset,uint32_t mask,uint32_t value) {
 }
 float LiveWorldUnitsPerMetre() { return 1000; }
 float testHeadYaw=0;
-bool testAllowRecenter=false;
+bool testAllowRecenter=false,testAllowConsume=false;
 int testRecenterCalls=0;
 float VRSystem::HeadYawRadians() const { return testHeadYaw; }
 void VRSystem::PivotHeadFloorOffset(float turn) { ++testPivotCount; testPivotTurn=turn; }
@@ -81,7 +81,11 @@ void VRSystem::FirstPersonViewOffset(float& x,float& z) const { x=testViewRight;
 float VRSystem::HeadVerticalOffset() const { return testViewRise; }
 float testPostureNeckDrop=0;
 float VRSystem::FirstPersonPostureDrop() const { return -testViewRise-testPostureNeckDrop; }
-void VRSystem::ConsumeHeadFloorOffset(float x,float z) { if (x!=0 || z!=0) std::abort(); }
+void VRSystem::ConsumeHeadFloorOffset(float x,float z) {
+    if(!testAllowConsume && (x!=0 || z!=0)) std::abort();
+    testViewRight-=x;testViewForward-=z;testFloorRight-=x;testFloorForward-=z;
+    for(auto& h:testControllerOffset) {h.x-=x;h.z-=z;}
+}
 bool VRSystem::ControllerPose(int hand,vr::HmdMatrix34_t& pose) const {
     pose=testControllerPose[hand]; return testPoseAvailable && testMissingHand!=hand;
 }

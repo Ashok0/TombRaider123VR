@@ -8,7 +8,7 @@ struct HolsterInput {
     static constexpr float ReachMetres=.30f;
     static constexpr float WithdrawMetres=.35f;
     struct Hand {
-        bool down=false, claimed=false, drawing=false, blockTrigger=false;
+        bool down=false, claimed=false, drawing=false, blockTrigger=false, nearHolster=false;
         int slot=-1, weapon=0;
         float startDistance=0;
     } hand[2];
@@ -18,6 +18,10 @@ struct HolsterInput {
     unsigned mask=0;
     void Reset() { *this={}; }
     bool Has(int h) const { return !active || (mask&(1u<<h)); }
+    bool Transferring(int h) const {
+        const auto& p=hand[h];
+        return p.claimed && (p.drawing || p.nearHolster);
+    }
     bool WeaponEligible(int h,int available,int status,int nativeWeapon) const {
         const bool armed=active ? (mask&(1u<<h))!=0 :
             status==4 && (h==1 || (nativeWeapon>=1 && nativeWeapon<=3 && !(game==3 && nativeWeapon==2)));
@@ -53,6 +57,8 @@ struct HolsterInput {
         }
         const bool consumed=p.claimed;
         if(p.claimed) {
+            p.nearHolster=inReach;
+            if(p.drawing || inReach) p.blockTrigger=true;
             // Withdrawal must leave the grab volume, with at least 8 cm travel.
             const bool draw=p.drawing && down && distance>=WithdrawMetres &&
                 distance-p.startDistance>=.08f;
@@ -74,8 +80,8 @@ struct HolsterInput {
     }
     bool CanFire(int h,bool trigger) {
         auto& p=hand[h];
-        if(!trigger && !p.claimed) p.blockTrigger=false;
-        return Has(h) && !p.claimed && !p.blockTrigger;
+        if(!trigger && !Transferring(h)) p.blockTrigger=false;
+        return Has(h) && !Transferring(h) && !p.blockTrigger;
     }
 };
 } // namespace tr::motiongun

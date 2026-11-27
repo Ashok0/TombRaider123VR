@@ -176,14 +176,16 @@ void TestCollectionIKParity() {
             const auto before=ReadRows(ikNative+7*12);
             Detour_GetJoints(item);const auto* palette=FirstPersonBodySkin(mask);
             Check(palette && !std::memcmp(palette,ikNative,7*12*sizeof(float)),"ladder pelvis and leg animation remain authored");
-            Check(std::fabs(palette[7*12+11]-before.origin.z-(game==1 ? 0.f : -128.f))<.001f,
-                  "ladder torso moves behind eye only in ladder games");
+            const auto chestShift=Sub(ReadRows(palette+7*12).origin,before.origin);
+            Check(std::fabs(chestShift.x)<.001f && std::fabs(chestShift.y)<.001f &&
+                  chestShift.z<=.001f && chestShift.z>=-128.001f && (game!=1 || Length(chestShift)<.001f),
+                  "ladder torso uses reachable setback and excludes TR1 reused states");
             for(int first:{8,11}) {
                 const auto shoulder=ReadRows(palette+first*12),elbow=ReadRows(palette+(first+1)*12),hand=ReadRows(palette+(first+2)*12);
                 const auto a=ReadRows(ikNative+first*12),b=ReadRows(ikNative+(first+1)*12),c=ReadRows(ikNative+(first+2)*12);
                 Check(Dot(Sub(hand.origin,c.origin),Sub(hand.origin,c.origin))<.01f && WristBasisError(hand.basis,c.basis)<.001f,
                       "ladder hand preserves native rung grip and rotation");
-                const motiongun::Vec shift{0,0,game==1 ? 0.f : -128.f};
+                const auto shift=chestShift;
                 Check(Length(Sub(shoulder.origin,Add(a.origin,shift)))<.01f,
                       "ladder shoulders share the torso clearance and remain attached");
                 const Frame native[3]={a,b,c},solved[3]={shoulder,elbow,hand};
@@ -197,7 +199,10 @@ void TestCollectionIKParity() {
                     const auto change=Multiply(solved[segment],inverse);
                     Check(std::fabs(Length(Transform(change.basis,across))-1.f)<.001f &&
                           std::fabs(Length(Transform(change.basis,Cross(axis,across)))-1.f)<.001f,
-                          "ladder arm extension preserves mesh thickness");
+                          "ladder clearance preserves mesh thickness");
+                    Check(std::fabs(Length(Sub(solved[segment+1].origin,solved[segment].origin))-
+                                    Length(Sub(native[segment+1].origin,native[segment].origin)))<.02f,
+                          "ladder clearance preserves each native arm segment length");
                 }
             }
             *Ptr<int32_t>(dll.renderPass)=4;Detour_GetJoints(item);

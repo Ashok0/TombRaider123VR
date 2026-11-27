@@ -438,15 +438,14 @@ inline bool SolveConnectedTrackedArm(const Frame (&native)[3],const Frame& track
     const float b=length(Sub(native[2].origin,native[1].origin))*scale;
     const float radius=length(Sub(target.origin,native[0].origin));
     const float natural=a+b-std::min(a,b)*.001f;
-    // Grow gradually over the last 10% of ordinary reach. At full extension
-    // there is still a small elbow bend, avoiding an abrupt straight-arm lock.
-    const float x=std::max(0.f,radius/natural-.9f);
-    const float extension=x<.2f ? x*x/.4f : x-.1f;
+    // Keep ordinary reaches at their fitted length. Ease through the last 2%
+    // with only a small elbow reserve, then add exactly the needed extension.
+    const float x=std::max(0.f,radius/natural-.98f);
+    const float extension=x<.04f ? x*x/.08f : x-.02f;
     const float extra=natural*extension;
-    // The rig has no clavicles. Keep its socket fixed and distribute give into
-    // the upper arm (60%) and forearm (40%) instead of translating the chest.
-    // Proportional weights keep unusual rigs well conditioned at long reach.
-    const float share=std::clamp(.6f,1.f-1.25f*b/(a+b),1.25f*a/(a+b));
+    // After any torso assistance, distribute the remaining give in the same
+    // proportions as the fitted arm. Neither segment takes all the extension.
+    const float share=a/(a+b);
     float lengths[2]={a+extra*share,b+extra*(1-share)};
     const float available=lengths[0]+lengths[1]-std::min(lengths[0],lengths[1])*.001f;
     if(radius>available) {

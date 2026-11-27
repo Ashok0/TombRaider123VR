@@ -136,10 +136,15 @@ struct TorsoClearance {
         } else if(!shape.Capture(bind)) { if(mainBody) Reset();return true; }
         const Vec right{std::cos(heading),0,-std::sin(heading)};
         if(owner!=model || std::fabs(units-worldUnits)>.01f) Reset();
-        // Looking around a held torso must not make it dodge the headset.
-        // Retain its established bend; hand IK and real eye clipping remain live.
-        if(mainBody && (!valid || serial!=frame) && (!holdCorrection || !valid)) {
-            const float target=Required(shape,pose[7],pose[0].origin,right,eye,worldUnits);
+        // Hold a safe bend during stationary glances, but never freeze an
+        // overlap. The native stand-up palette can keep changing after the
+        // camera's stance transition ends and the hands become stationary.
+        if(mainBody && (!valid || serial!=frame)) {
+            const auto clearanceAt=[&](float bend) {
+                return shape.Clearance(Multiply(Bend(pose[0].origin,right,bend),pose[7]),eye,worldUnits*.05f);
+            };
+            const bool heldSafe=holdCorrection && valid && clearanceAt(angle)>=1;
+            const float target=heldSafe ? angle : Required(shape,pose[7],pose[0].origin,right,eye,worldUnits);
             // Contact correction must keep up with a rising torso. Smoothing the
             // attack lets the mesh penetrate until the filter catches up.
             if(!valid || (target*angle>=0 && std::fabs(target)>std::fabs(angle))) angle=target;
@@ -147,6 +152,13 @@ struct TorsoClearance {
                 const float dt=float(std::clamp(now-time,0.,.05));
                 const float delta=(target-angle)*(1-std::exp(-12*dt));
                 angle+=std::clamp(delta,-.78539816f*dt,.78539816f*dt); // At most 45 deg/s.
+            }
+            // Releasing or reversing a previous bend can cross the torso.
+            // Smooth only safe poses; take the bounded best correction now
+            // when interpolation would leave a worse overlap this frame.
+            if(!heldSafe) {
+                const float current=clearanceAt(angle),best=clearanceAt(target);
+                if(current<1 && best>current) angle=target;
             }
             owner=model;units=worldUnits;time=now;serial=frame;valid=true;
         }

@@ -65,8 +65,15 @@ void TestBodyPosition() {
             const auto* render=FirstPersonBodySkin(mask);Check(render!=nullptr,"body slider retains rendered palette");
             for(int j=0;j<15;++j) {
                 const auto before=ReadRows(original+j*12),after=ReadRows(render+j*12);
-                if(j<8 || j==14) Check(firstperson::Length(Sub(after.origin,Add(before.origin,{std::sin(yaw)*cm*10,0,std::cos(yaw)*cm*10})))<.06f,
+                if(j<7 || j==14 || (j==7 && (!fullBody || cm==0))) Check(firstperson::Length(Sub(after.origin,Add(before.origin,{std::sin(yaw)*cm*10,0,std::cos(yaw)*cm*10})))<.06f,
                     "body position follows Lara's forward axis with full-body IK on or off");
+                if(j==7 && fullBody && cm!=0) {
+                    Frame oldChest{},newChest{};auto* obj=Ptr<uint8_t>(dll.objects);
+                    Check(ReadIKJoint(obj,original,15,0,nullptr,nullptr,7,oldChest) &&
+                          ReadIKJoint(obj,render,15,0,nullptr,nullptr,7,newChest),"body slider chest is readable");
+                    Check(firstperson::Length(Sub(newChest.origin,Add(oldChest.origin,{std::sin(yaw)*cm*10,0,std::cos(yaw)*cm*10})))<120.06f,
+                          "body slider permits only bounded additional chest reach assistance");
+                }
                 if(j==10 || j==13) {
                     Frame target{};Basis controller{};BuildControllerWrist(j==10 ? 1 : 0,target,controller);
                     Frame actual{};Check(ReadIKJoint(Ptr<uint8_t>(dll.objects),render,15,0,nullptr,nullptr,j,actual),"body adjustment wrist resolves");
@@ -89,6 +96,7 @@ void TestBodyPosition() {
 void TestJumpArms() {
     using namespace tr;using namespace tr::motiongun;
     for(int game:{1,2,3}) for(bool fullBody:{false,true}) for(int count:{15,32}) {
+        trackingtest::Clock clock;
         BodyRig(game,false);testConfig.firstPersonFullBodyIK=fullBody;
         testConfig.firstPersonBodyScale=1;testConfig.firstPersonMovementStabilization=true;
         g_groundEye.valid=true;g_groundEye.local={0,-850,0};
@@ -136,6 +144,11 @@ void TestJumpArms() {
                 }
                 Field<uint32_t>(off::item_mesh_bits)=0x7fff;g_bodySkinScope=true;
                 Check(UnarmedIKReady(),"all three games retain tracked arms through takeoff and touchdown");
+                // These assertions inspect settled native poses. Ownership
+                // transitions now blend for 0.18 s and have separate coverage.
+                if(eye==0) {
+                    Detour_GetJoints(item);clock.Advance(.20);++testVR.m_poseSerial;
+                }
                 Detour_GetJoints(item);
                 uint32_t mask=0;const auto* render=FirstPersonBodySkin(mask);
                 Check(render && (FirstPersonBodyMask(item)&firstperson::ArmMeshBits)==firstperson::ArmMeshBits,
@@ -175,8 +188,11 @@ void TestJumpArms() {
                     for(int i=0;i<count;++i) {
                         const int j=mapping[i];const auto old=Multiply(ReadRows(saved+i*12),bind[j]);
                         const auto adjusted=Multiply(ReadRows(render+i*12),bind[j]);
-                        if(j<8 || j==14) Check(firstperson::Length(Sub(adjusted.origin,Add(old.origin,{0,0,cm*10})))<.05f,
-                            "body slider moves torso and legs by the selected distance and restores exact zero");
+                        const float placementError=firstperson::Length(Sub(adjusted.origin,Add(old.origin,{0,0,cm*10})));
+                        if(j<7 || j==14 || (j==7 && (!fullBody || state!=2 || cm==0))) Check(placementError<.05f,
+                            "body slider moves hips legs and head by the selected distance and restores exact zero");
+                        if(j==7 && fullBody && state==2 && cm!=0) Check(placementError<120.05f,
+                            "standing chest adds only bounded reach assistance to the configured body position");
                         if(j==10 || j==13) {
                             Frame target{};Basis controller{};BuildControllerWrist(j==10 ? 1 : 0,target,controller);
                             target=ExpectedPublishedWrist(j==10 ? 1 : 0,target);

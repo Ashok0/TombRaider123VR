@@ -18,6 +18,7 @@ void TestJumpBodyCentering() {
         testControllerOffset[0].x+=testViewRight;testControllerOffset[1].x+=testViewRight;
         testControllerOffset[0].z+=testViewForward;testControllerOffset[1].z+=testViewForward;
         Field<uint32_t>(off::item_mesh_bits)=0x3fff;
+        trackingtest::Clock jumpClock;
         float source[384];std::memcpy(source,ikNative,sizeof(source));
         auto render=[&](int state,int fraction,int step) {
             testViewRight=.18f+(state==2 ? 0.f : fraction*.0001f);
@@ -51,6 +52,8 @@ void TestJumpBodyCentering() {
             const auto expected=locomotion::Vec{float(eye.x_pos),float(eye.z_pos)}+physical-behind;
             const auto before=std::string(reinterpret_cast<char*>(item),sizeof(item));
             ++testVR.m_poseSerial;
+            *Ptr<int32_t>(dll.renderPass)=0;g_bodySkinScope=true;Detour_GetJoints(item);
+            jumpClock.Advance(.20);++testVR.m_poseSerial; // Native-pose checks apply after the takeoff/landing crossfade.
             for(int pass:{0,2}) {
                 *Ptr<int32_t>(dll.renderPass)=pass;g_bodySkinScope=true;Detour_GetJoints(item);
                 Frame hips{};

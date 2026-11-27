@@ -388,7 +388,7 @@ struct Config {
     // false: the world-locked panel, built exactly like the HUD's
     //   Q = P_persp * E * L * P_o, except L's z column is filled in so ortho
     //   depth lands in a slab instead of collapsing onto one plane.
-    bool  ortho3DLockToHead  = true;
+    bool  ortho3DLockToHead  = false;
 
     // Horizontal angular width of the world-locked ortho-3D panel, in degrees,
     // as seen from the game camera. Ignored when ortho3DLockToHead is true.

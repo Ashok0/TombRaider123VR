@@ -1,5 +1,34 @@
 ## Tomb Raider I-III Remastered VR Mod
 
+November 26 reach/climbing port: standing overreach now uses a small shared
+chest/shoulder bend (up to 8 degrees and 6 cm at a shoulder) before extending
+the connected arms. Normal reaches retain more of their fitted length, and
+residual extension is distributed proportionally between the arm segments.
+Tracked hands continue reaching the controllers; the arms remain attached.
+Third person keeps the native mesh size and pose.
+
+TR2/3 ladder setback is limited by both arms' reach while preserving rung
+contacts, native limb lengths and attached shoulders. Ledge contacts in all
+three games remain fixed when the camera retracts, and the chest/shoulders
+share their reach limit. TR1's reused ladder-state numbers remain excluded;
+its water-exit state and TR3 monkey-bar states use their existing game gates.
+The previously ported crouch-turn recovery remains included.
+
+Artificial stick turns also preserve the body's eye-relative placement after
+a held lean. The body correction stays in tracking coordinates while the
+pending eye translation counter-rotates, avoiding sideways drift between full
+revolutions. `tests/build_turn_pivot_tests.cmd` covers multiple revolutions,
+partial-turn stops and repeated stereo draws at 60/90/120 Hz.
+
+`FirstPersonWallCollision=1` also includes tracked head displacement in the
+existing crate/wall camera check. The November 26 installation enables it to
+match the current TR4/5 setup; this prevents deliberate leaning through walls.
+No pickup white-line fix is included: its cause is still unconfirmed.
+
+Run `tests/build_torso_reach_tests.cmd` for shared reach math and the production
+render-hook checks, and `tests/build_locomotion_selftest.cmd` for the full suite.
+Automated checks do not replace headset testing of these experimental changes.
+
 Ordinary jumps clear any leftover body-hiding delay from an earlier landing or
 ledge transition, preventing the torso from suddenly reappearing during flight.
 The reaching animation keeps the same stabilized jump eye until Lara catches
@@ -3883,3 +3912,44 @@ Tests reproduce the previous ladder wall bypass and long-offset camera snap,
 and cover standing, jump/fall transitions, crate tops, both tracked-lean policies,
 interpolated poses, ladder limb connections and native landing-camera behavior.
 This is automated coverage, not an in-headset guarantee for every level's geometry.
+
+
+### TR4-5 VRIK changes ported to TR1-3 (2026-11-27)
+
+The applicable November 25-27 changes are now shared with this collection:
+
+- Physical walking adds inferred foot motion after the torso and tracked arms are
+  solved. It affects only the legs; turning in place and stick travel do not start
+  a room-scale stride. Physical turn centering uses a separate horizontal render
+  offset so it cannot change standing height or tilt the torso.
+- Stick turns retain the calibrated camera pivot. Runtime System recentering waits
+  for the headset and hands to share the new origin, then preserves standing
+  height, neck reference, body scale and torso fit. Repeated resets do not refit
+  from a transient animation; explicit keyboard recentering also retains model fit.
+- TR3 button crouch rises over 320 ms, with the body using the same stance height.
+  A stationary controller hold no longer freezes unsafe neck clearance during or
+  after standing. The correction retains its 12-degree bound and rigid spine.
+- Entering a ledge hang, ladder or monkey-bar grip removes inherited standing-body
+  displacement over 180 ms, preserving live head lean and native hand contacts.
+  Ladder handling remains TR2/3-only; native crouching and monkey bars remain TR3-only.
+- Takeoff and ordinary landing blend between live IK and native jump poses over
+  180 ms. Native impact clips, root travel, physics and tracked wrist targets retain
+  their existing ownership.
+- Fresh RT/LT presses can fire after withdrawing the corresponding gun while the
+  drawing grip remains held. Holding a trigger through the draw still requires a
+  release; actual holster transfers still suppress firing. Existing per-game weapon
+  and hand eligibility is retained.
+- Horizontal eye clearance is reduced from 64 to 56 native units (about 1.9 cm at
+  the default world scale). Vertical protection remains unchanged. The default
+  `FirstPersonWallCollision=0` allows deliberate physical head leaning; base camera
+  collision protection remains active. This does not change Lara's native capsule.
+
+Existing torso reach, climbing-arm connections and collection-specific handling
+were retained, including local work already present before this port. Earlier
+reverted clearance and body-centering experiments were not reintroduced.
+
+Validation includes the full locomotion/gun/camera suite, real tracking/recenter
+checks, climbing contacts, turn-pivot replay, and `tests\build_nov27_port_tests.cmd`
+for production room-scale legs, jump blending, crouch recovery, calibration and
+holster input. Both 15- and 32-bone body palettes and 60/90/120 Hz updates are covered
+where relevant. These are automated checks; headset confirmation is still needed.

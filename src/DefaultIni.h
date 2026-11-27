@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 40677 bytes, 836 lines.
+// Source: TombRaiderVR.ini, 40672 bytes, 836 lines.
 #pragma once
 
 namespace tr {
@@ -28,7 +28,7 @@ inline const char* DefaultIniText() {
 ;   world tilts the wrong way when you lean  FlipViewY
 ;   depth inverted / eyes crossed .......... SwapEyes
 
-; Defaults synchronized with the Steam TombRaiderVR.ini.good profile.
+; Defaults synchronized with the active Steam INI on 2026-11-27.
 [VR]
 ; First-person arm fit, independent of body height. Live in VR Options.
 ; 80..120 percent; default 100. Connected arms extend freely to the controllers.
@@ -533,7 +533,7 @@ Ortho3DDepthMetres=2.0
 ;     flattening them makes every item z-fight with itself.
 ; 0 = world-locked panel, same construction as the HUD's but with the z column
 ;     filled in so ortho depth lands in a slab instead of on one plane.
-Ortho3DLockToHead=1
+Ortho3DLockToHead=0
 
 ; Horizontal angular width of the world-locked panel, in degrees. Ignored when
 ; Ortho3DLockToHead=1.

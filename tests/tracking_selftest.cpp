@@ -17,6 +17,8 @@ int32_t AppFlag(uint32_t) { return 0; }
 const GameDllLayout* GameDllBound() { return nullptr; }
 uint64_t GameDllBase() { return 0; }
 void WorldInventoryRecenter() {}
+void VRMenuShutdown() {}
+void GamepadControllerProbe(bool,bool) {}
 Config testConfig;
 bool testFirstPerson=false;
 const Config& Cfg() { return testConfig; }
@@ -127,6 +129,8 @@ int main() {
     }
     setHeading(-.8f,.46f);Near(vr.HeadYawRadians(),-.8,"looking up releases vertical heading hold");
     for(auto type:{vr::VREvent_SeatedZeroPoseReset,vr::VREvent_StandingZeroPoseReset}) {
+        vr.m_headPosRaw[1]=1.7f;vr.RecenterHead();
+        vr.m_headPosRaw[1]-=.2f; // Inspecting the body is not a new standing height.
         setHeading(.6f,1);vr.HeadYawRadians();
         vr::VREvent_t event{};event.eventType=type;vr.HandleRuntimeEvent(event);
         vr.HandleRuntimeEvent(event); // Coalesced reset notifications.
@@ -137,11 +141,23 @@ int main() {
         vr.m_controllerPoseValid[0]=true;vr.m_controllerPose[0].m[1][3]=.93f;
         vr.ApplyRuntimeRecenter();
         Near(testOriginYaw,1,"origin reset compensates changed tracking yaw");
-        Near(vr.HeadVerticalOffset(),0,"System reset recalibrates headset height");
+        Near(vr.HeadVerticalOffset(),-.2,"System reset preserves the existing physical head dip");
         float right,down,forward;vr.FirstPersonControllerOffset(0,right,down,forward);
-        Near(down,.3,"controller uses same recalibrated neutral as headset");
+        Near(down,.5,"controller retains the same standing neutral as headset");
         const int count=testOriginChanges;vr.ApplyRuntimeRecenter();
         Near(testOriginChanges,count,"runtime reset applies once");
+        const float savedNeck=vr.m_neutralEyeNeckY;
+        for(int cycle=0;cycle<8;++cycle) {
+            vr.HandleRuntimeEvent(event);vr.HandleRuntimeEvent(event);
+            vr.m_headPosRaw[1]=.8f+.07f*cycle;
+            vr.m_controllerPose[0].m[1][3]=vr.m_headPosRaw[1]-.3f;
+            vr.ApplyRuntimeRecenter();
+            Near(vr.HeadVerticalOffset(),-.2,"successive system resets preserve height without accumulating drift");
+            Near(vr.m_neutralEyeNeckY,savedNeck,"successive resets preserve the calibrated neck arc");
+            vr.FirstPersonControllerOffset(0,right,down,forward);
+            Near(down,.5,"successive resets keep controller and head height in the same frame");
+        }
+
     }
     vr::VREvent_t dashboard{};dashboard.eventType=vr::VREvent_DashboardActivated;
     vr.HandleRuntimeEvent(dashboard);Near(vr.m_runtimeRecenterPending,false,"dashboard alone does not recalibrate height");

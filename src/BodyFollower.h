@@ -323,7 +323,7 @@ struct BodyFollower {
     uint64_t serial=0;
     double time=0;
     float yaw=0,base=0,phase=0,stepWeight=0,pendingPhysicalTurn=0;
-    Vec root{},nativeRoot{},lastPivot{};
+    Vec root{},nativeRoot{},lastPivot{},stepDirection{0,0,1};
     void Reset() { *this={}; }
     // Cached yaw belongs to cached base, which can lag a native roll or stick
     // turn until rendering resumes. Queries must name the frame they need.
@@ -336,7 +336,8 @@ struct BodyFollower {
            !Finite({IdentityBasis(),goal}) || !Finite({IdentityBasis(),native})) { Reset();return; }
         if(!valid || now<time || now-time>.25 || Length(Sub(native,nativeRoot))>2) {
             valid=true;turning=stepping=false;serial=frame;time=now;
-            yaw=headYaw;base=artificialYaw;root=Flat(goal);nativeRoot=native;lastPivot=Flat(turnPivot);stepWeight=0;pendingPhysicalTurn=0;
+            yaw=headYaw;base=artificialYaw;root=Flat(goal);nativeRoot=native;lastPivot=Flat(turnPivot);phase=stepWeight=0;pendingPhysicalTurn=0;
+            stepDirection=YawVector({0,0,1},headYaw);
             supportedHands=handsForward;physicalLocked=true;return;
         }
         // Transport the IK footprint with the accepted body anchor before
@@ -348,6 +349,7 @@ struct BodyFollower {
         }
         const float turn=BodyAngle(artificialYaw-base);
         if(turn!=0) {
+            stepDirection=YawVector(stepDirection,turn);
             pendingPhysicalTurn=0;physicalLocked=true;
             yaw=BodyAngle(yaw+turn);
             root=Add(Flat(turnPivot),YawVector(Sub(root,Flat(turnPivot)),turn));
@@ -411,10 +413,14 @@ struct BodyFollower {
             const float excess=std::max(0.f,distance-(moving ? 0.f : settleRadius));
             move=Scale(offset,std::min(excess,s.followSpeed*dt)/distance);root=Add(root,move);
         }
-        const float stride=Length(move)+std::fabs(change+physical)*.12f;
+        // Only accepted physical translation drives the inferred walking legs.
+        // Turning in place and stick travel must not start a roomscale stride.
+        const float stride=moving ? 0.f : Length(move);
+        if(stride>.00001f) stepDirection=Scale(move,1/stride);
         phase=std::fmod(phase+stride*15.f,6.28318530718f);
-        const float weight=!moving && stride>.0001f ? 1.f : 0.f;
+        const float weight=dt>0 ? std::clamp(stride/(dt*.18f),0.f,1.f) : 0.f;
         stepWeight+=(weight-stepWeight)*(1-std::exp(-12*dt));
+        if(weight==0 && stepWeight<.001f) stepWeight=0;
     }
 };
 struct RoomscaleFollower {

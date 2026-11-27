@@ -172,6 +172,8 @@ private:
     mutable bool m_headingYawValid = false, m_headingYawVertical = false;
     bool m_runtimeRecenterPending = false, m_runtimeRecenterHadYaw = false;
     float m_runtimeRecenterYaw = 0;
+    bool m_runtimeRecenterHadHeight = false;
+    float m_runtimeRecenterHeightDrop = 0, m_runtimeRecenterEyeNeckY = .08f;
     void HandleRuntimeEvent(const vr::VREvent_t& event);
     void ApplyRuntimeRecenter();
 

@@ -262,6 +262,7 @@ void VRSystem::Shutdown() {
     m_poseValid = false;
     m_headingYawValid=m_headingYawVertical=false;
     m_runtimeRecenterPending=m_runtimeRecenterHadYaw=false;
+    m_runtimeRecenterHadHeight=false;
     m_controllerPoseValid[0] = m_controllerPoseValid[1] = false;
     m_haveNeutral = false;
     m_trackingFromRuntime=Affine::Identity();
@@ -398,10 +399,6 @@ void VRSystem::BeginFrame() {
 
         // mDeviceToAbsoluteTracking is head->tracking; we want tracking->head.
         m_headFromTracking = InvertRigid(FromHmd(pose));
-        ApplyRuntimeRecenter();
-        HeadYawRadians();
-        if (!wasValid) RecenterHead();
-        else RefreshHeadTranslation();
     }
 
     const vr::ETrackedControllerRole roles[2] = {
@@ -416,6 +413,14 @@ void VRSystem::BeginFrame() {
             m_controllerPose[hand] = TransformPose(m_trackingFromRuntime,poses[idx].mDeviceToAbsoluteTracking);
     }
 
+    // Rebase only after the head and both hands use this frame's origin.
+    if(m_poseValid) {
+        const bool runtimeReset=m_runtimeRecenterPending;
+        ApplyRuntimeRecenter();
+        HeadYawRadians();
+        if(!runtimeReset && !wasValid) RecenterHead();
+        else RefreshHeadTranslation();
+    }
     if (wasValid != m_poseValid) {
         LogF("vr: head pose %s", m_poseValid ? "ACQUIRED" : "LOST");
     }
@@ -622,6 +627,9 @@ void VRSystem::HandleRuntimeEvent(const vr::VREvent_t& event) {
     if(!m_runtimeRecenterPending) {
         m_runtimeRecenterHadYaw=m_poseValid;
         m_runtimeRecenterYaw=HeadYawRadians();
+        m_runtimeRecenterHadHeight=FirstPersonActive() && m_poseValid && m_haveNeutral;
+        m_runtimeRecenterHeightDrop=FirstPersonHeightDrop();
+        m_runtimeRecenterEyeNeckY=m_neutralEyeNeckY;
     }
     m_runtimeRecenterPending=true;
 }
@@ -634,11 +642,21 @@ void VRSystem::ApplyRuntimeRecenter() {
     const float yaw=HeadYawRadians();
     if(FirstPersonActive()) {
         FirstPersonTrackingOriginChanged(m_runtimeRecenterHadYaw ? m_runtimeRecenterYaw-yaw : 0);
-        Log("vr: runtime System recenter applied; first-person height recalibrated");
+        // Keep the working standing reference, including a natural head dip,
+        // when the runtime changes its coordinates. Looking down is not a
+        // request to calibrate a shorter standing height.
+        if(m_runtimeRecenterHadHeight) {
+            m_headNeutral[1]=m_headPosRaw[1]+m_runtimeRecenterHeightDrop;
+            m_neutralEyeNeckY=m_runtimeRecenterEyeNeckY;
+            RefreshHeadTranslation();
+        }
+        LogF("vr: runtime System origin rebased; standing height %s, neutralY=%.3fm head drop=%.3fm",
+            m_runtimeRecenterHadHeight ? "preserved" : "initialized",m_headNeutral[1],FirstPersonHeightDrop());
     } else {
         RecenterHead();
     }
     m_runtimeRecenterHadYaw=false;
+    m_runtimeRecenterHadHeight=false;
 }
 
 float VRSystem::HeadVerticalOffset() const {

@@ -4,6 +4,9 @@
 #include <cmath>
 
 namespace tr::firstperson {
+// Small horizontal reserve reduction; vertical protection stays at 64 units.
+inline constexpr int EyeWallRadius = 56;
+
 // World Y points down. Clamp the final tracked eye, then remove the tracking
 // contribution again because stereo adds it after the scene camera hook.
 inline double RollEyeAboveFloor(double anchorY,double trackedRise,int32_t bodyY,

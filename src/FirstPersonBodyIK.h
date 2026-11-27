@@ -53,11 +53,13 @@ inline Basis BlendRotation(const Basis& from,const Basis& to,float t) {
 
 // Native climbing animation owns the contact and hand orientation. Headset
 // fitting may move the shoulder only within reach, never elongate either bone.
-inline bool SolveGripArm(const Frame (&native)[3],Vec shoulder,Vec fallbackPole,Frame (&posed)[3]) {
+inline bool SolveGripArm(const Frame (&native)[3],Vec shoulder,Vec fallbackPole,Frame (&posed)[3],bool connectedShoulder=false) {
     for(const auto& joint:native) if(!Finite(joint)) return false;
     if(!Finite({IdentityBasis(),shoulder})) return false;
     const Vec offset=Sub(shoulder,native[0].origin);
-    const Vec shift=Scale(offset,ArmClearanceFraction(native,offset));
+    // A fixed-hand body solve already limits chest and both sockets together.
+    // Do not clamp its shoulder a second time independently of the torso.
+    const Vec shift=connectedShoulder ? offset : Scale(offset,ArmClearanceFraction(native,offset));
     Frame chain[3]{},changes[3]{};
     for(int i=0;i<3;++i) { chain[i]=native[i];chain[i].origin=Add(chain[i].origin,shift); }
     const Vec upper=Sub(native[1].origin,native[0].origin);
@@ -76,15 +78,47 @@ inline bool SolveGripArm(const Frame (&native)[3],Vec shoulder,Vec fallbackPole,
         const float angle=std::acos(std::clamp(Dot(pole,authored),-1.f,1.f));
         pole=Transform(LimitRotation(Align(pole,authored),angle*weight),pole);
     }
-    if(!SolveArm(chain,native[2],pole,changes,nullptr,nullptr,false,{},true)) return false;
+    if(!SolveArm(chain,native[2],pole,changes,nullptr,nullptr,false,{},!connectedShoulder)) return false;
     for(int i=0;i<3;++i) posed[i]=Multiply(changes[i],chain[i]);
     posed[2]=native[2];
     return true;
 }
 
+// Move the coherent chest/pelvis only along the reachable part of the HMD
+// correction. Both animated hand contacts remain feasible; no arm scaling or
+// detached shoulder translation is needed. Native animation is the t=0 pose.
+inline float GripBodyFraction(const Frame (&native)[15],Vec shift,const Basis& torso) {
+    const Vec pivot=native[7].origin;
+    const auto reachable=[&](float t) {
+        const Basis rotation=BlendRotation(IdentityBasis(),torso,t);
+        for(int first:{8,11}) {
+            const float a=Length(Sub(native[first+1].origin,native[first].origin));
+            const float b=Length(Sub(native[first+2].origin,native[first+1].origin));
+            const Vec shoulder=Add(Add(pivot,Scale(shift,t)),Transform(rotation,Sub(native[first].origin,pivot)));
+            const float d=Length(Sub(native[first+2].origin,shoulder));
+            if(!std::isfinite(d) || a<.001f || b<.001f ||
+               d>a+b || d<std::fabs(a-b)) return false;
+        }
+        return true;
+    };
+    float valid=0;
+    // Stop at the first invalid interval, including the folded-arm inner limit.
+    for(int step=1;step<=32;++step) {
+        const float next=step/32.f;
+        if(reachable(next)) { valid=next;continue; }
+        float hi=next;
+        for(int i=0;i<18;++i) {
+            const float mid=(valid+hi)*.5f;
+            if(reachable(mid)) valid=mid;else hi=mid;
+        }
+        break;
+    }
+    return valid;
+}
+
 inline bool SolveBody(const Frame (&native)[15],Vec headDelta,
                       const Basis& headRotation,Vec forward,float scale,
-                      Frame (&posed)[15]) {
+                      Frame (&posed)[15],bool fixedHands=false) {
     if (!std::isfinite(scale) || scale<=1 || !Finite({headRotation,headDelta})) return false;
     for (const auto& joint:native) { Frame inverse{};if(!Finite(joint) || !Inverse(joint,inverse)) return false; }
     float upper[2]{},lower[2]{};
@@ -130,7 +164,13 @@ inline bool SolveBody(const Frame (&native)[15],Vec headDelta,
     // remains with locomotion so looking sideways does not rotate planted feet.
     const Vec facing=Transform(headRotation,forward);
     const float yaw=std::clamp(std::atan2(Cross(forward,facing).y,Dot(forward,facing))*.35f,-20*radians,20*radians);
-    const Basis torso=Multiply(RotationMatrix(AxisRotation({0,1,0},yaw)),lean);
+    Basis torso=Multiply(RotationMatrix(AxisRotation({0,1,0},yaw)),lean);
+    if(fixedHands) {
+        const float fraction=GripBodyFraction(native,shift,torso);
+        shift=Scale(shift,fraction);
+        torso=BlendRotation(IdentityBasis(),torso,fraction);
+        posed[0].origin=Add(native[0].origin,shift);
+    }
     const Vec pivot=native[7].origin;
     const Frame chest{torso,Sub(Add(pivot,shift),Transform(torso,pivot))};
     for(int i=7;i<15;++i) posed[i]=Multiply(chest,native[i]);
@@ -418,6 +458,35 @@ inline bool ReposeTorso(Frame (&pose)[15],const Frame (&target)[4],Vec forward,c
     }
     for(const auto& joint:result) if(!Finite(joint)) return false;
     for(int j=0;j<15;++j) pose[j]=result[j];
+    return true;
+}
+// A final visual leg layer, outside all standing/calibration filters. Keep
+// pelvis, torso, head and tracked arms byte-for-byte unchanged by each step.
+inline bool ApplyRoomscaleLegMotion(Frame (&pose)[15],Vec forward,float scale,
+                                   float phase,float weight,Vec direction) {
+    if(weight==0) return true;
+    if(!std::isfinite(scale+phase+weight) || scale<=1) return false;
+    Vec travel{};if(!Unit({direction.x,0,direction.z},travel)) return false;
+    weight=std::clamp(weight,0.f,1.f);
+    Frame legs[6]{};
+    for(int leg=0;leg<2;++leg) {
+        const int first=1+leg*3;
+        const Frame chain[3]={pose[first],pose[first+1],pose[first+2]};
+        Frame foot=chain[2],changes[3]{};
+        const float wave=std::sin(phase+leg*3.14159265359f);
+        foot.origin=Add(foot.origin,Scale(travel,wave*.055f*scale*weight));
+        foot.origin.y-=std::max(0.f,wave)*.035f*scale*weight;
+        const float a=Length(Sub(chain[1].origin,chain[0].origin)),b=Length(Sub(chain[2].origin,chain[1].origin));
+        const Vec toFoot=Sub(foot.origin,chain[0].origin);Vec axis{};
+        const float distance=Length(toFoot);
+        if(a<.001f || b<.001f || !Unit(toFoot,axis)) return false;
+        foot.origin=Add(chain[0].origin,Scale(axis,std::clamp(distance,std::fabs(a-b)+.001f,a+b-.001f)));
+        if(!SolveArm(chain,foot,forward,changes,nullptr,nullptr,false)) return false;
+        for(int j=0;j<3;++j) legs[leg*3+j]=Multiply(changes[j],chain[j]);
+        legs[leg*3+2]=foot;
+    }
+    for(const auto& joint:legs) if(!Finite(joint)) return false;
+    for(int j=0;j<6;++j) pose[j+1]=legs[j];
     return true;
 }
 } // namespace tr::firstperson

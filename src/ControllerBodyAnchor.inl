@@ -64,3 +64,9 @@ void BodyTrackingOffset(float& right,float& forward,bool physical) {
     const auto offset=physical ? g_controllerBodyAnchor.offset : g_controllerBodyAnchor.visualOffset;
     right-=offset.x;forward-=offset.z;
 }
+
+void BodyRenderTrackingOffset(float& right,float& forward) {
+    UpdateControllerBodyAnchor();VR().FirstPersonViewOffset(right,forward);
+    right-=g_controllerBodyAnchor.renderOffset.x;
+    forward-=g_controllerBodyAnchor.renderOffset.z;
+}
