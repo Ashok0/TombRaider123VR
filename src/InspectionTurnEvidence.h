@@ -38,8 +38,8 @@ struct OpposedStanceRecovery {
     }
 };
 // A downward inspection is a persistent stance, not a permanent ban on turns.
-// Release it only after a broad, one-direction turn of the tracked triangle
-// around a compact body pivot. A single matching sample cannot release it.
+// Release it after a sustained turn of the tracked triangle around the body.
+// Short turns require a tighter orbit fit than broad recovery sweeps.
 struct InspectionTurnEvidence {
     struct Sample { Vec eye{},left{},right{},forward{};float yaw=0;double time=0; };
     Sample samples[100]{};int next=0,count=0;
@@ -65,7 +65,7 @@ struct InspectionTurnEvidence {
         for(int k=0;freshTurn!=0 && k<count && !accepted;++k) {
             const auto& start=samples[(next-count+k+100)%100];
             const double age=now-start.time;
-            if(age<.35 || age>2.) continue;
+            if(age<.30 || age>2.) continue;
             const Vec initialPair=Flat(Sub(start.right,start.left));
             if(Length(initialPair)<.12f || Length(pair)<.12f) continue;
             const float initialFacing=std::atan2(initialPair.x,initialPair.z);
@@ -74,9 +74,17 @@ struct InspectionTurnEvidence {
             // escape requires a single stable orbit, keeping side inspections
             // that merely carry the hands with the head planted.
             const bool wide=std::fabs(angle)>=1.9198622f;
-            const float positionError=wide ? .06f : .04f;
-            if(std::fabs(angle)<1.3962634f || std::fabs(angle)>2.8f || angle*head<=0 ||
-               angle*freshTurn<=0 || std::fabs(BodyAngle(angle-head))>(wide ? .25f : .15f)) continue;
+            // A short, tightly fitted orbit can establish intent before the
+            // broad escape threshold. Keep pitch/height stable and test every
+            // intermediate pose so lowering the head or sweeping the arms
+            // cannot unlock a planted inspection.
+            const bool compact=std::fabs(angle)<1.3962634f;
+            // Near-vertical gaze makes a small correlated inspection ambiguous;
+            // retain the broad recovery path for that posture.
+            if(compact && (forward.y<=-.90f || start.forward.y<=-.90f)) continue;
+            const float positionError=compact ? .012f : wide ? .06f : .04f;
+            if(std::fabs(angle)<.12f || std::fabs(angle)>2.8f || (compact && age>.75) || angle*head<=0 ||
+               angle*freshTurn<=0 || std::fabs(BodyAngle(angle-head))>(compact ? .04f+std::fabs(angle)*.15f : wide ? .25f : .15f)) continue;
             const Vec initialMid=Scale(Add(start.left,start.right),.5f);
             const Vec predictedEye=Add(mid,YawVector(Sub(start.eye,initialMid),angle));
             if(Length(Flat(Sub(predictedEye,eye)))>positionError) continue;
@@ -84,7 +92,7 @@ struct InspectionTurnEvidence {
             const float c=1-std::cos(angle),s=std::sin(angle),den=c*c+s*s;
             const Vec pivot{(c*translation.x+s*translation.z)/den,eye.y,
                             (-s*translation.x+c*translation.z)/den};
-            if(Length(Flat(Sub(pivot,eye)))>.18f) continue;
+            if(Length(Flat(Sub(pivot,eye)))>(compact ? .15f : .18f)) continue;
             float low=eye.y,high=eye.y,lowPitch=forward.y,highPitch=forward.y;
             float last=0,reverse=0;bool coherent=true;
             for(int j=k;j<=count && coherent;++j) {
@@ -99,9 +107,10 @@ struct InspectionTurnEvidence {
                 const Vec m=Scale(Add(sample.left,sample.right),.5f);
                 const Vec predicted=Add(m,YawVector(Sub(start.eye,initialMid),a));
                 const Vec orbit=Add(pivot,YawVector(Sub(initialMid,pivot),a));
-                coherent=high-low<=(wide ? .06f : .04f) && highPitch-lowPitch<=(wide ? .16f : .12f) && reverse<=.10f &&
-                    std::fabs(BodyAngle(sample.yaw-start.yaw-a))<=(wide ? .25f : .18f) &&
-                    Length(Flat(Sub(predicted,sample.eye)))<=positionError && (wide || Length(Flat(Sub(orbit,m)))<=.035f);
+                coherent=high-low<=(compact ? .025f : wide ? .06f : .04f) && highPitch-lowPitch<=(compact ? .06f : wide ? .16f : .12f) && reverse<=(compact ? .02f : .10f) &&
+                    (!compact || (sample.forward.y>-.90f && std::fabs(Length(p)-Length(initialPair))<=.015f)) &&
+                    std::fabs(BodyAngle(sample.yaw-start.yaw-a))<=(compact ? .04f+std::fabs(angle)*.15f : wide ? .25f : .18f) &&
+                    Length(Flat(Sub(predicted,sample.eye)))<=positionError && (wide || Length(Flat(Sub(orbit,m)))<=(compact ? .012f : .035f));
             }
             accepted=coherent;
         }

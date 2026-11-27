@@ -195,7 +195,8 @@ struct ControllerBodyAnchor {
             // Unapplied inspection gestures cannot survive this handoff.
             heading={};
         }
-        const bool inspectionTurnConfirmed=inspectionTurn.Update(eye,left,right,headForward,headYaw,now) || recoveringOpposed || slowTurn;
+        const bool inspectionOrbit=inspectionTurn.Update(eye,left,right,headForward,headYaw,now) && allowBodyTurn;
+        const bool inspectionTurnConfirmed=inspectionOrbit || recoveringOpposed || slowTurn;
         if(inspectionTurnConfirmed) inspectionTurnActive=true;
         else if(!heading.turning) inspectionTurnActive=false;
         // Fresh ordinary turn evidence is also sufficient. Requiring the
@@ -245,7 +246,10 @@ struct ControllerBodyAnchor {
             holdHeading();
             stepIntent.Capture(walkEye,left,right,now);translating=false;
         }
-        if(slowTurn) {
+        if(slowTurn || inspectionOrbit) {
+            // Both classifiers already verify a sustained head/hand trajectory.
+            // Enter continuation directly; starting another 7 cm acquisition
+            // window here creates a second delay after releasing inspection.
             const bool wasTurning=heading.turning;
             heading.Update(eye,left,right,bodyYaw,headYaw,now,head);
             if(!wasTurning && !heading.turning) heading.Capture(eye,left,right,headYaw,now);
