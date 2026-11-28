@@ -91,6 +91,7 @@
 #include "Log.h"
 #include "InlineHook.h"
 #include "StereoRenderer.h"
+#include "OrthoPanelClip.h"
 #include "VideoPanel.h"
 #include "Gamepad.h"
 #include "CollectionParity.h"
@@ -546,7 +547,56 @@ void __cdecl Detour_vid_setPass(int shader, float* params, int cull) {
 // ---------------------------------------------------------------------------
 // validate_draw -- per-eye matrix injection
 // ---------------------------------------------------------------------------
+// Pickup notifications use an orthographic 3D draw outside the inventory.
+// Capture a bounded sample of native and uploaded state automatically; their
+// short animation is difficult to catch with the manual draw-dump hotkey.
+void* g_pickupDrawMesh=nullptr;
+struct PickupProjectionTrace {
+    bool capture=false;
+    int shader=-1,eye=0;
+    unsigned frame=0;
+    mat4 nativeProjection{};
+    PickupProjectionTrace() {
+        static unsigned samples[kShaderCount][2]{};
+        const auto& state=VidState();
+        if(!Cfg().firstPersonDriftLog || !VrLive() || InInventory() || InTitle() || InCutscene() ||
+           FirstPersonShadowPass() || !TargetIsBackbuffer() || !IsWorldPass() ||
+           !state.proj || !IsOrthoProjection(*state.proj) ||
+           !vs_shader_in_range(state.shader) || g_currentEye<0 || g_currentEye>1) return;
+        shader=state.shader;eye=g_currentEye;frame=g_frameIndex;
+        if(samples[shader][eye]>=4) return;
+        ++samples[shader][eye];capture=true;nativeProjection=*state.proj;
+    }
+    ~PickupProjectionTrace() {
+        if(!capture || !gl::GetUniformfv || !gl::GetUniformLocation) return;
+        const auto& state=VidState();
+        const auto program=Shaders()[shader].id;
+        if(!program) return;
+        LogF("pickup-render: frame=%u eye=%d game=%d level=%d shader=%d program=%u mesh=%p depth=%d/%d blend=%d cull=%d texture=%u headlock=%d inventory=%d",
+             frame,eye,CurrentGame(),AppFlag(drva::app_off::level),shader,program,g_pickupDrawMesh,
+             state.depthTest,state.depthWrite,state.blend,state.cull,state.tex[0],
+             Cfg().ortho3DLockToHead,WorldInventoryActive());
+        const auto matrix=[](const char* name,const mat4& m) {
+            LogF("pickup-render: %s %.9g %.9g %.9g %.9g | %.9g %.9g %.9g %.9g | %.9g %.9g %.9g %.9g | %.9g %.9g %.9g %.9g",
+                 name,m.m[0],m.m[1],m.m[2],m.m[3],m.m[4],m.m[5],m.m[6],m.m[7],
+                 m.m[8],m.m[9],m.m[10],m.m[11],m.m[12],m.m[13],m.m[14],m.m[15]);
+        };
+        matrix("native-projection",nativeProjection);
+        if(state.view) matrix("native-view",*state.view);
+        if(state.model) matrix("native-model",*state.model);
+        const GLint projection=gl::GetUniformLocation(program,"uProjMatrix");
+        if(projection>=0) {mat4 uploaded{};gl::GetUniformfv(program,projection,uploaded.m);matrix("uploaded-projection",uploaded);}
+        for(const char* name:{"uViewMatrix[0]","uViewMatrix[1]","uViewMatrix[2]","uJoints[0]","uJoints[1]","uJoints[2]",
+                             "uTrackedHand","uTrackedShadow","uVisibleBody","uBodyClearance","uDynBone"}) {
+            const GLint location=gl::GetUniformLocation(program,name);
+            if(location>=0) {float value[4]{};gl::GetUniformfv(program,location,value);
+                LogF("pickup-render: %s %.9g %.9g %.9g %.9g",name,value[0],value[1],value[2],value[3]);}
+        }
+    }
+};
 void __cdecl Detour_validate_draw() {
+    // Destroy after the physics guard, so readbacks include its final uploads.
+    const PickupProjectionTrace pickupTrace;
     DynamicBonesObserveDraw();
     DynamicBonesApplyToDraw();
     struct PhysicsDrawGuard {
@@ -817,9 +867,6 @@ void __cdecl Detour_validate_draw() {
                 if (zn < 0.01f * scale) zn = 0.01f * scale;
                 if (zf <= zn) zf = zn * 2.0f;
 
-                mat4 Ppersp{};
-                VR().EyeProjection(oe, zn, zf, Ppersp);
-
                 mat4 L{};
                 L.m[0]  = W;
                 L.m[5]  = Cfg().hudFlipY ? -H : H;   // same double flip as the HUD
@@ -828,7 +875,13 @@ void __cdecl Detour_validate_draw() {
                 L.m[15] = 1.0f;
 
                 const mat4 E = AffineToMat4(WorldInventoryActive() && !InventorySceneDrawing() ? WorldInventoryEyeView(oe) : VR().EyeView(oe));
-                *op = Mul4(Ppersp, Mul4(E, Mul4(L, g_savedOrtho3D)));
+                // Turning/leaning changes the slab's eye-space depth. Keep
+                // its full transformed bounds inside the near/far interval.
+                const mat4 eyePanel=Mul4(E,L);
+                FitOrthoPanelClip(eyePanel,.01f*scale,zn,zf);
+                mat4 Ppersp{};
+                VR().EyeProjection(oe,zn,zf,Ppersp);
+                *op = Mul4(Ppersp, Mul4(eyePanel,g_savedOrtho3D));
             }
 
             VidState().consts |= kProj;
@@ -1203,6 +1256,7 @@ void __cdecl Detour_validate_draw() {
 // TR1-3 has a single draw entry point, so unlike the TR4-6 mod this is not a
 // template over two hooks.
 void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
+    g_pickupDrawMesh=mesh;
     if (Cfg().logCallsites) NoteCallsite("ogl_draw", _ReturnAddress());
 
     // Push sky fragments to the far plane so a dome of finite mesh radius

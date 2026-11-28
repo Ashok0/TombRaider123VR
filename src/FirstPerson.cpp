@@ -2138,10 +2138,12 @@ struct ClassicBodyDll { uint32_t timestamp,setItemMatrix,drawReturns[4]; };
 #include "ClassicBodyAddresses.inl"
 const ClassicBodyDll* g_classicBodyDll=nullptr;
 hook::InlineHook g_hClassicItemMatrix;
-void __cdecl Detour_ClassicItemMatrix(const PHD_3DPOS* previous,const PHD_3DPOS* current) {
+// The native leaf also preserves R8 and XMM0-5. Optimized callers rely on
+// that stronger contract (S_DrawPickup keeps its object id in R8).
+extern "C" void ClassicItemMatrixBridge(const PHD_3DPOS*,const PHD_3DPOS*);
+extern "C" void Detour_ClassicItemMatrix(const PHD_3DPOS* previous,const PHD_3DPOS* current,uintptr_t caller) {
     const auto original=g_hClassicItemMatrix.Original<void (__cdecl*)(const PHD_3DPOS*,const PHD_3DPOS*)>();
     auto* item=g_headingItem;
-    const auto caller=reinterpret_cast<uintptr_t>(_ReturnAddress());
     bool laraDraw=false;
     if(g_classicBodyDll) for(auto ret:g_classicBodyDll->drawReturns)
         if(ret && caller==g_boundBase+ret) laraDraw=true;
@@ -2169,9 +2171,9 @@ bool InstallClassicBody(const GameDllLayout& d,uint64_t base) {
         }
         constexpr uint8_t prologue[]={0x48,0x89,0x5c,0x24,0x08};
         if(!g_hClassicItemMatrix.Install(reinterpret_cast<void*>(base+entry.setItemMatrix),
-            reinterpret_cast<void*>(&Detour_ClassicItemMatrix),5,prologue,5,"ClassicBodyRenderOrigin")) return false;
+            reinterpret_cast<void*>(&ClassicItemMatrixBridge),5,prologue,5,"ClassicBodyRenderOrigin")) return false;
         g_classicBodyDll=&entry;
-        Log("firstperson: Classic Lara render centering ready");return true;
+        Log("firstperson: Classic Lara render centering ready (native R8/XMM preservation)");return true;
     }
     return false;
 }
