@@ -8,7 +8,8 @@ namespace tr::firstperson {
 struct CoherentBodyMotion {
     struct Sample { Vec eye{},left{},right{};float head=0;double time=0; };
     Sample samples[96]{};int next=0,count=0;
-    bool turn=false,step=false;double headLeadUntil=0,turnEligibleSince=0;
+    bool turn=false,step=false;double headLeadUntil=0,turnEligibleSince=0,stepEligibleSince=0;
+    void DiscardStepEvidence(double now) {stepEligibleSince=now;step=false;}
     void Reset() {*this={};}
     bool Update(Vec eye,Vec left,Vec right,float head,double now,bool allowTurn,bool aligned=true) {
         turn=step=false;
@@ -41,8 +42,9 @@ struct CoherentBodyMotion {
             const Vec h=Flat(Sub(eye,s.eye)),l=Flat(Sub(left,s.left)),r=Flat(Sub(right,s.right));
             const float distance=Length(h),motion=std::min(Length(l),Length(r));
             const bool broad=!aligned && std::fabs(angle)>=.35f;
-            const bool straight=distance>=.004f && motion>=.003f && std::fabs(gaze)<.018f && std::fabs(angle)<.018f &&
-                Length(Sub(h,l))<.0005f+distance*.06f && Length(Sub(h,r))<.0005f+distance*.06f;
+            const bool straight=s.time>=stepEligibleSince && distance>=.004f && motion>=.003f && std::fabs(gaze)<.018f && std::fabs(angle)<.018f &&
+                Length(Sub(Sub(eye,s.eye),Sub(left,s.left)))<.0005f+distance*.06f &&
+                Length(Sub(Sub(eye,s.eye),Sub(right,s.right)))<.0005f+distance*.06f;
             bool orbit=false;
             if(allowTurn && s.time>=turnEligibleSince && (aligned || broad) && motion>=.003f && std::fabs(angle)>=.018f && std::fabs(angle)<.65f && gaze*angle>0 &&
                std::fabs(BodyAngle(gaze-angle))<.002f+std::fabs(angle)*.10f &&
@@ -67,8 +69,8 @@ struct CoherentBodyMotion {
                 if(straight) {
                     const Vec travel=Flat(Sub(q.eye,s.eye));const float d=Length(travel);
                     coherent=std::fabs(qh)<.022f && std::fabs(qa)<.022f &&
-                        Length(Sub(Flat(Sub(q.left,s.left)),travel))<.0008f+distance*.06f &&
-                        Length(Sub(Flat(Sub(q.right,s.right)),travel))<.0008f+distance*.06f &&
+                        Length(Sub(Sub(q.left,s.left),Sub(q.eye,s.eye)))<.0008f+distance*.06f &&
+                        Length(Sub(Sub(q.right,s.right),Sub(q.eye,s.eye)))<.0008f+distance*.06f &&
                         (d<.001f || Dot(travel,h)>-.00001f);
                     if(d>.001f) ++moving;
                 } else {

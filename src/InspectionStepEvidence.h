@@ -11,15 +11,17 @@ struct InspectionStepEvidence {
         for(int i=0;i<count;++i) {
             const auto& s=samples[i];const double age=now-s.time;
             if(age<.2 || age>.6) continue;
-            const Vec h=Flat(Sub(eye,s.eye));const float distance=Length(h);
+            const Vec h=Sub(eye,s.eye);const float distance=Length(Flat(h));
             const float headTurn=std::fabs(BodyAngle(yaw-s.yaw));
             if(distance<.03f || headTurn>.10f) continue;
-            const Vec a=Flat(Sub(s.right,s.left)),b=Flat(Sub(right,left));
+            const Vec a=Sub(s.right,s.left),b=Sub(right,left);
             if(Length(a)<.05f || Length(b)<.05f) continue;
-            const float turn=std::fabs(BodyAngle(std::atan2(b.x,b.z)-std::atan2(a.x,a.z)));
+            // Flattening the pair hid its roll: rocking over planted feet
+            // then looked like two hands translating sideways together.
+            const float turn=std::acos(std::clamp(Dot(a,b)/(Length(a)*Length(b)),-1.f,1.f));
             if(turn>.08f) continue;
-            const float error=std::max(Length(Sub(Flat(Sub(left,s.left)),h)),
-                Length(Sub(Flat(Sub(right,s.right)),h)));
+            const float error=std::max(Length(Sub(Sub(left,s.left),h)),
+                Length(Sub(Sub(right,s.right),h)));
             // Very clean straight movement can start sooner. The longer
             // displacement is needed only when allowing natural arm sway.
             if((distance>=.06f && error<distance*.2f) ||

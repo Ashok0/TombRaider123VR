@@ -1610,7 +1610,7 @@ void TestRecordedPlantedGlances() {
         Check(firstStep>0 && firstStep<=25,"a real small step after the recorded glance releases without an extra delay");
         Check(Length(Flat(Sub(Sub(walking.head,planted),shift)))<.015f,
             "cosmetic centering preserves physical step displacement and lean");
-        Check(Length(Flat(Sub(walking.visualHead,Add(Add(Sub(last.eye,Scale(Flat(last.forward),last.neck)),YawVector(walking.neutralEyeOffset,last.body)),shift))))<.015f,
-            "walking after a planted glance recenters the body after consuming physical travel");
+        Check(Length(Flat(Sub(walking.visualHead,Add(planted,shift))))<.015f,
+            "walking translates the planted body without erasing the existing head-only lean");
     }
 }

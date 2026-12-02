@@ -39,6 +39,7 @@ void TestPitchedGlanceTracking() {
             if(i>120 && a.translating) ++permitted;
         }
         Check(permitted>400,"looking down preserves responsive physical walking in all four directions");
+        if(Length(Flat(Sub(Sub(a.head,initial),travel)))>=.04f) std::printf("pitched walking pitch=%.2f direction=%d actual=(%.4f,%.4f) travel=(%.4f,%.4f) error=%.4f\n",pitch,direction,a.head.x-initial.x,a.head.z-initial.z,travel.x,travel.z,Length(Flat(Sub(Sub(a.head,initial),travel))));
         Check(Length(Flat(Sub(Sub(a.head,initial),travel)))<.04f,
             "pitched roomscale walking keeps the body centered on accepted travel");
     }

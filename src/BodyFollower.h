@@ -331,7 +331,7 @@ struct BodyFollower {
     float WorldYaw(float artificialYaw) const { return BodyAngle(TrackingYaw()+artificialYaw); }
     void Update(uint64_t frame,double now,float artificialYaw,float headYaw,float travelYaw,
                 Vec goal,Vec native,bool moving,const BodyFollowSettings& s,Vec turnPivot={},bool handsForward=false,
-                bool pivotFootprint=false,float trackedTurn=0,bool holdPhysical=false,bool holdHeadTurn=false,float physicalTarget=NAN,bool allowHeldTurn=false) {
+                bool pivotFootprint=false,float trackedTurn=0,bool holdPhysical=false,bool holdHeadTurn=false,float physicalTarget=NAN,bool allowHeldTurn=false,bool fixedRoomscalePivot=false) {
         if(!std::isfinite(now+artificialYaw+headYaw+travelYaw) ||
            !Finite({IdentityBasis(),goal}) || !Finite({IdentityBasis(),native})) { Reset();return; }
         if(!valid || now<time || now-time>.25 || Length(Sub(native,nativeRoot))>2) {
@@ -344,7 +344,7 @@ struct BodyFollower {
         // rotating it. Orbiting the old root around a newly moved pivot makes
         // the feet drift away from the pelvis on every physical-turn sample.
         if(serial!=frame || artificialYaw!=base) {
-            if(pivotFootprint && holdPhysical && !moving) root=Add(root,Sub(Flat(turnPivot),lastPivot));
+            if(pivotFootprint && holdPhysical && !moving && (!fixedRoomscalePivot || artificialYaw!=base)) root=Add(root,Sub(Flat(turnPivot),lastPivot));
             lastPivot=Flat(turnPivot);
         }
         const float turn=BodyAngle(artificialYaw-base);
@@ -353,7 +353,7 @@ struct BodyFollower {
             pendingPhysicalTurn=0;physicalLocked=true;
             yaw=BodyAngle(yaw+turn);
             root=Add(Flat(turnPivot),YawVector(Sub(root,Flat(turnPivot)),turn));
-            if(pivotFootprint) goal=Add(Flat(turnPivot),YawVector(Sub(goal,Flat(turnPivot)),turn));
+            if(pivotFootprint && !fixedRoomscalePivot) goal=Add(Flat(turnPivot),YawVector(Sub(goal,Flat(turnPivot)),turn));
         }
         base=artificialYaw;
         if(serial==frame) return;
@@ -383,7 +383,7 @@ struct BodyFollower {
         }
         if(!recoveringHeading) pendingPhysicalTurn-=physical;
         yaw=BodyAngle(yaw+physical);
-        if(pivotFootprint && physical!=0) {
+        if(pivotFootprint && physical!=0 && !fixedRoomscalePivot) {
             root=Add(Flat(turnPivot),YawVector(Sub(root,Flat(turnPivot)),physical));
             goal=Add(Flat(turnPivot),YawVector(Sub(goal,Flat(turnPivot)),physical));
         }
@@ -399,8 +399,9 @@ struct BodyFollower {
         yaw=BodyAngle(yaw+change);
         if(pivotFootprint && change!=0) {
             root=Add(Flat(turnPivot),YawVector(Sub(root,Flat(turnPivot)),change));
-            goal=Add(Flat(turnPivot),YawVector(Sub(goal,Flat(turnPivot)),change));
+            if(!fixedRoomscalePivot) goal=Add(Flat(turnPivot),YawVector(Sub(goal,Flat(turnPivot)),change));
         }
+        if(fixedRoomscalePivot && holdPhysical && !moving) root=Flat(goal);
         const Vec offset=holdPhysical && !moving ? Vec{} : Flat(Sub(goal,root));const float distance=Length(offset);
         // Once an actual step starts, bring the visual body back under the
         // player. Collision-root hysteresis can retain a larger lean margin;
@@ -631,9 +632,14 @@ struct AutoBodyCalibration {
         if(changed) { pending=true;waiting=false; }
         return changed;
     }
-    bool Ready(bool standing,Vec head,double now) {
+    bool Ready(bool standing,Vec head,double now,Vec forward={}) {
         if(!pending) return false;
-        if(!standing || !std::isfinite(now) || !Finite({IdentityBasis(),head})) { waiting=false;return false; }
+        // Native STOP does not mean the player is upright. Taking a new
+        // neutral during a downward inspection makes looking up add that
+        // inspection's height loss to the camera permanently.
+        const bool levelHead=Length(forward)<.1f || std::fabs(forward.y)<.35f;
+        if(!standing || !levelHead || !std::isfinite(now) || !Finite({IdentityBasis(),head}) ||
+           !Finite({IdentityBasis(),forward})) { waiting=false;return false; }
         if(!waiting || now<since || Length(Sub(head,sample))>.025f) {
             waiting=true;since=now;sample=head;return false;
         }

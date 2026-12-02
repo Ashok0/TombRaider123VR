@@ -1595,35 +1595,21 @@ locomotion::Vec DragBody(uint8_t* item) {
     if (!CanWalk(item) || g_shifted || !Cfg().firstPersonRoomscaleMove ||
         !Cfg().positionalTracking || !Cfg().firstPersonHeadTranslation) return {};
     if(*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8) return {};
-    // Fixed physical hands prohibit roomscale root consumption as well as
-    // render following. Otherwise a pending HMD lean can keep walking Lara.
-    if(Cfg().firstPersonFullBodyIK && (BodyControllersStationary() ||
-       !BodyControllersPermitTravel())) {
-        g_roomscaleFollower={};g_roomscaleFollowTime={};return {};
-    }
+    // Consume physical pivot translation even after the headset stops. The
+    // camera keeps the raw eye pose; its rotation about the neck is not a step.
     Vec pending;
-    VR().HeadFloorOffset(pending.x, pending.z);
-    // Full-body fitting follows the stabilized eye. Use the same physical
-    // displacement here so looking down at an edge cannot leave the collision
-    // root behind the rendered body through neck-pivot compensation.
-    if(Cfg().firstPersonFullBodyIK && Cfg().firstPersonMovementStabilization)
-        BodyTrackingOffset(pending.x,pending.z,true);
+    BodyTrackingOffset(pending.x,pending.z,true);
     const float scale = LiveWorldUnitsPerMetre();
     if (!std::isfinite(scale) || scale <= 1) return {};
     // Exclude motion already simulated but not yet displayed by interpolation.
     pending = pending - Rotate(g_dragCurrent - g_dragShown, -g_heading.base);
-    Vec request=DragRequest(pending,Cfg().firstPersonRoomscaleDeadzoneMetres);
-    if(Cfg().firstPersonFullBodyIK) {
-        auto settings=BodyFollowSettings();
-        if(HasControllerBodyAnchor()) {
-            // Controller agreement already distinguishes a step from a lean.
-            // Do not require another 15 cm of travel after that decision.
-            settings.leanRadius=std::clamp(Cfg().firstPersonRoomscaleDeadzoneMetres,0.f,settings.leanRadius);
-            settings.leanRelease=std::min(settings.leanRelease,settings.leanRadius*.5f);
-        }
-        const auto follow=g_roomscaleFollower.Request({pending.x,0,pending.z},Elapsed(g_roomscaleFollowTime),settings);
-        request={follow.x,follow.z};
-    }
+    // This consumer is independent of whether full-body IK is enabled.
+    // Keep the existing positional deadzone, speed cap and collision sweep.
+    auto settings=BodyFollowSettings();
+    settings.leanRadius=std::clamp(Cfg().firstPersonRoomscaleDeadzoneMetres,0.f,settings.leanRadius);
+    settings.leanRelease=std::min(settings.leanRelease,settings.leanRadius*.5f);
+    const auto follow=g_roomscaleFollower.Request({pending.x,0,pending.z},Elapsed(g_roomscaleFollowTime),settings);
+    const Vec request{follow.x,follow.z};
     const Vec requested=Rotate(request,g_heading.base)*scale;
     // Small sweeps cannot jump across a wall or skip a room boundary. A large
     // tracking discontinuity is left pending for recenter, never teleported.
@@ -2760,7 +2746,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     // Collision retraction belongs to the shared eye/body frame, not the
     // inferred physical step. Apply it immediately once to the whole body.
     const Vec wallShift{g_bodyWallOffset.x,0,g_bodyWallOffset.z};
-    locomotion::Vec bodyView{};BodyTrackingOffset(bodyView.x,bodyView.z);
+    locomotion::Vec bodyView{};BodyRenderTrackingOffset(bodyView.x,bodyView.z);
     bodyView=locomotion::Rotate(bodyView,g_heading.base)*scale;
     const Vec postureEye{g_scenePose.x_pos+bodyView.x,eye.y,g_scenePose.z_pos+bodyView.z};
     const Vec physicalEye=Sub(postureEye,wallShift);
@@ -2771,7 +2757,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         // side of the eye when the player physically turns around.
         // This goal is transported by BodyFollower::Update below along with
         // its cached footprint, so use the follower's cached frame here.
-        const float bodyYaw=g_bodyFollower.valid ? g_bodyFollower.yaw : nativeHeading;
+        const float bodyYaw=g_bodyFollower.valid ? g_bodyFollower.WorldYaw(g_heading.base) : nativeHeading;
         const auto standingOffset=locomotion::Rotate(g_groundEye.bodyLocal,bodyYaw);
         followerGoal={physicalEye.x-standingOffset.x,simulationRoot.y,physicalEye.z-standingOffset.z};
         followerNative=simulationRoot;
@@ -2782,7 +2768,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         Scale(followerGoal,1/scale),Scale(followerNative,1/scale),moving,BodyFollowSettings(),Scale(physicalEye,1/scale),handsForward,
         Cfg().firstPersonMovementStabilization && g_groundEye.valid,physicalTurn,BodyControllersStationary(),g_controllerBodyAnchor.valid,
         g_controllerBodyAnchor.heading.active && Cfg().firstPersonBodyHandYawWeight>0 ?
-            locomotion::Wrap(g_heading.base+g_controllerBodyAnchor.heading.target) : NAN,g_controllerBodyAnchor.rotating);
+            locomotion::Wrap(g_heading.base+g_controllerBodyAnchor.heading.target) : NAN,g_controllerBodyAnchor.rotating,g_controllerBodyAnchor.valid);
     const float heading=grip || !g_bodyFollower.valid ? nativeHeading : g_bodyFollower.yaw;
     const Basis body{{{std::cos(heading),0,std::sin(heading)},{0,1,0},{-std::sin(heading),0,std::cos(heading)}}};
     Frame inverseBody{};Inverse({body,{}},inverseBody);
@@ -5065,9 +5051,18 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
             const bool standing=item && g_groundEye.valid && CanWalk(item) &&
                 *reinterpret_cast<const int16_t*>(item+off::item_anim_state)==2 &&
                 !UseLandingCamera(item) && !g_mountBodyTransition.active && !g_stanceEye.transition && VR().HeadPose(head);
-            if(g_autoBodyCalibration.Ready(standing,{head.m[0][3],head.m[1][3],head.m[2][3]},TurnTime())) {
-                ResetBodyFollower();ResetPhysicalHolsters();g_groundEye.Reset();g_stanceEye.Reset();
-                ResetPhysicalFlareThrow(); VR().RecenterHead();g_dragPrevious=g_dragCurrent=g_dragShown={};
+            if(g_autoBodyCalibration.Ready(standing,{head.m[0][3],head.m[1][3],head.m[2][3]},TurnTime(),
+                {-head.m[0][2],-head.m[1][2],head.m[2][2]})) {
+                // Delayed standing-height fitting must not re-zero physical
+                // walking or discard the established horizontal camera/pivot.
+                locomotion::Vec horizontal{};VR().FirstPersonViewOffset(horizontal.x,horizontal.z);
+                const auto bodyAnchor=g_controllerBodyAnchor;
+                ResetBodyFollower();ResetPhysicalHolsters();g_stanceEye.Reset();
+                ResetPhysicalFlareThrow(); VR().RecenterHead();
+                VR().ConsumeHeadFloorOffset(-horizontal.x,-horizontal.z);
+                g_controllerBodyAnchor=bodyAnchor;
+                // Keep g_groundEye's established horizontal fit and the drag
+                // counters: interpolation may still owe accepted movement.
                 Log("firstperson: standing body recalibrated after level/water transition");
             }
             const PHD_3DPOS animatedHead=*pose;

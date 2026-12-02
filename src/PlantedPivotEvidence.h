@@ -5,13 +5,14 @@ namespace tr::firstperson {
 // continuation. A fitted circle alone is insufficient: straight travel plus
 // slight hand rotation also has a circle centre, usually beside the player.
 struct PlantedPivotEvidence {
-    struct Sample { Vec eye{},left{},right{};double time=0; };
+    struct Sample { Vec eye{},left{},right{};double time=0;float yaw=0; };
     Sample samples[32]{};int next=0,count=0;
     double until=0;
-    bool straightTravel=false;
-    bool Update(Vec eye,Vec left,Vec right,Vec forward,double now,float inspectionPitch=-.65f) {
+    bool straightTravel=false,stanceOrbit=false,deepStanceOrbit=false;
+    bool Update(Vec eye,Vec left,Vec right,Vec forward,double now,float inspectionPitch=-.65f,float headYaw=NAN) {
+        if(!std::isfinite(headYaw)) headYaw=std::atan2(forward.x,forward.z);
         bool orbit=false,straight=false;
-        int nearbyTurns=0,arcTurns=0;
+        int nearbyTurns=0,arcTurns=0,stanceTurns=0,lowerTorsoTurns=0;
         // Current shared translation releases an old angular observation.
         // This fast path is independent of gaze and the previous hold timer.
         for(int i=0;i<count;++i) {
@@ -43,6 +44,11 @@ struct PlantedPivotEvidence {
             // that anatomical direction as well as distance and rigid-pose
             // agreement; a point beside/in front of the eye cannot block a step.
             if(behind>.28f && behind<.85f && std::fabs(side)<behind*.5f) {orbit=true;++arcTurns;}
+            const float gaze=BodyAngle(headYaw-s.yaw);
+            const bool angularMismatch=gaze*turn<=0 || std::fabs(gaze)<std::fabs(turn)*.5f;
+            if(behind>.35f && behind<.85f && std::fabs(side)<behind*.5f) {
+                ++lowerTorsoTurns;if(angularMismatch) ++stanceTurns;
+            }
             if(Length(toPivot)<.24f && std::fabs(turn)>.08f) ++nearbyTurns;
         }
         // Fresh evidence of a short neck/body orbit retires an older lean arc.
@@ -50,8 +56,10 @@ struct PlantedPivotEvidence {
         else if(orbit) until=now+.12;
         // Bound history at high headset refresh rates without frame-count timing.
         if(count==0 || now-samples[(next+31)%32].time>=.01) {
-            samples[next]={eye,left,right,now};next=(next+1)%32;count=std::min(32,count+1);
+            samples[next]={eye,left,right,now,headYaw};next=(next+1)%32;count=std::min(32,count+1);
         }
+        stanceOrbit=inspecting && !straight && stanceTurns>=3 && nearbyTurns==0;
+        deepStanceOrbit=inspecting && !straight && lowerTorsoTurns>=3 && nearbyTurns==0;
         return inspecting && now<until && !straight;
     }
 };

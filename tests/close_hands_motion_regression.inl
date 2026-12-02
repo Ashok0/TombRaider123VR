@@ -1808,10 +1808,12 @@ const auto& CloseHandsCapture() {
 void TestCloseHandsRecordedMotion() {
     using namespace tr::firstperson;
     const auto& samples=CloseHandsCapture();ControllerBodyAnchor anchor;BodyFollower follower;
-    tr::motiongun::Vec planted{};float minZ=INFINITY,maxZ=-INFINITY,minX=INFINITY,maxX=-INFINITY;int turns=0;
+    tr::motiongun::Vec planted{};float minZ=INFINITY,maxZ=-INFINITY,minX=INFINITY,maxX=-INFINITY;int turns=0;float rawMinZ=INFINITY,rawMaxZ=-INFINITY,turnPath=0,headPath=0,lastBody=0,lastHead=0;bool turning=false;
     for(const auto& s:samples) {
+        tr::motiongun::Basis trackedBasis[3]{};for(int d=0;d<3;++d)for(int i=0;i<3;++i)for(int j=0;j<3;++j)trackedBasis[d].r[i][j]=s.basis[d][i*3+j];
         const float body=follower.valid ? BodyAngle(follower.yaw-s.base) : s.body;
-        anchor.Update(s.frame,s.time,s.eye,s.left,s.right,s.base,body,true,false,s.yaw,.15f,s.forward,std::max(0.f,s.neutralY-s.eye.y));
+        anchor.Update(s.frame,s.time,s.eye,s.left,s.right,s.base,body,true,false,s.yaw,.15f,s.forward,std::max(0.f,s.neutralY-s.eye.y),true,
+            std::atan2(s.basis[0][6],s.basis[0][0]),trackedBasis);
         follower.Update(s.frame,s.time,s.base,s.base+anchor.yaw,s.base+s.yaw,{},{},false,tr::firstperson::BodyFollowSettings{},
             {},false,true,0,anchor.held,true,anchor.heading.active?s.base+anchor.heading.target:NAN,anchor.rotating);
         if(s.frame==samples[0].frame) planted=anchor.head;
@@ -1820,11 +1822,22 @@ void TestCloseHandsRecordedMotion() {
             Check(Length(Flat(Sub(anchor.head,planted)))<.00001f,"recorded close-hand glances keep the planted anchor fixed");
             Check(!anchor.translating && !anchor.rotating,"recorded close-hand glances grant neither steps nor body turns");
         }
-        if(elapsed>=12 && elapsed<16) {minZ=std::min(minZ,anchor.head.z);maxZ=std::max(maxZ,anchor.head.z);}
+        if(elapsed>=12 && elapsed<16) {minZ=std::min(minZ,anchor.head.z);maxZ=std::max(maxZ,anchor.head.z);rawMinZ=std::min(rawMinZ,s.eye.z);rawMaxZ=std::max(rawMaxZ,s.eye.z);}
         if(elapsed>=16.5 && elapsed<19.5) {minX=std::min(minX,anchor.head.x);maxX=std::max(maxX,anchor.head.x);}
-        if(elapsed>=20.5 && elapsed<29.5 && anchor.rotating) ++turns;
+        if(elapsed>=20.5 && elapsed<29.5){if(anchor.rotating)++turns;
+            const float yaw=BodyAngle(follower.yaw-s.base),headYaw=std::atan2(s.basis[0][6],s.basis[0][0]);
+            if(turning){turnPath+=std::fabs(BodyAngle(yaw-lastBody));headPath+=std::fabs(BodyAngle(headYaw-lastHead));}
+            turning=true;lastBody=yaw;lastHead=headYaw;
+        }
     }
-    Check(maxZ-minZ>.46f,"recorded forward/back steps retain their 47 cm travel after close-hand glances");
+    std::printf("raw Z span %.4f bodyturn %.2f headturn %.2f\n",rawMaxZ-rawMinZ,turnPath*57.2957795f,headPath*57.2957795f);
+    std::printf("close-hands movement spans z=%.4f x=%.4f turnFrames=%d\n",maxZ-minZ,maxX-minX,turns);
+    // The input spans 44.25 cm here; the former 47 cm lower bound encoded
+    // an old output overshoot. Require the actual tracked excursion instead.
+    Check(std::fabs((maxZ-minZ)-(rawMaxZ-rawMinZ))<.015f,"recorded forward/back travel matches the captured displacement within 1.5 cm");
     Check(maxX-minX>.33f,"recorded side steps retain their 35 cm travel after close-hand glances");
-    Check(turns>=530,"recorded established physical turns remain continuously responsive");
+    // The old recovery-active flag counted intent, including held targets.
+    // Measure the follower's actual turn, using the captured raw head yaw.
+    Check(headPath>6.2831853f && turnPath>headPath*.95f && turnPath<headPath*1.05f,
+        "recorded full turns preserve angular travel within five percent of tracked head rotation");
 }
