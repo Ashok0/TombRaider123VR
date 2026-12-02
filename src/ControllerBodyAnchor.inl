@@ -8,7 +8,7 @@ void UpdateControllerBodyAnchor() {
     const bool tracked=Cfg().firstPersonMovementStabilization &&
         g_active && g_haveHeading && VR().HeadPose(head);
     // Hand tracking is independent of horizontal roomscale tracking.
-    VR().ControllerPose(0,left);VR().ControllerPose(1,right);
+    const bool handsTracked=VR().ControllerPose(0,left) & VR().ControllerPose(1,right);
     const bool walking=g_haveManualInput && !g_shifted && locomotion::Length(g_manualLocal)>.05f;
     const auto frame=VR().PoseSerial();const double time=TurnTime();
     const float headYaw=VR().HeadYawRadians();
@@ -27,7 +27,7 @@ void UpdateControllerBodyAnchor() {
         bodyYaw,tracked,walking,headYaw,Cfg().firstPersonRoomscaleNeckMetres,{-head.m[0][2],-head.m[1][2],head.m[2][2]},
         VR().FirstPersonHeightDrop(),Cfg().firstPersonBodyHandYawWeight>0,
         // Preserve observed head turns while locomotion yaw is frozen looking down.
-        std::atan2(head.m[2][0],head.m[0][0]),orientations);
+        std::atan2(head.m[2][0],head.m[0][0]),orientations,handsTracked);
     if(trace) LogF("body-input: %llu %.17g %.9g %.9g %d %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g -> %.9g %.9g %d %d %d drop=%.9g orientation-yaw=%.9g",
         frame,time,g_heading.base,bodyYaw,int(tracked),int(walking),headYaw,Cfg().firstPersonRoomscaleNeckMetres,
         head.m[0][3],head.m[1][3],-head.m[2][3],left.m[0][3],left.m[1][3],-left.m[2][3],
@@ -56,14 +56,16 @@ void UpdateControllerBodyAnchor() {
         const auto now=GetTickCount64();
         if(now>=next || lastHeld!=g_controllerBodyAnchor.held) {
             next=now+1000;lastHeld=g_controllerBodyAnchor.held;
-            LogF("body-anchor: held=%d rotating=%d tracked=%d walking=%d reason=%d hand-travel=(%.1f,%.1f)mm head-only=(%.1f,%.1f)mm yaw=(body %.1f head %.1f)deg turn=%.2fdeg pending=%.2fdeg recovery=%d target=%.1fdeg pair=%.0fmm",
+            LogF("body-anchor: held=%d rotating=%d tracked=%d walking=%d reason=%d hand-travel=(%.1f,%.1f)mm head-only=(%.1f,%.1f)mm yaw=(body %.1f head %.1f)deg turn=%.2fdeg pending=%.2fdeg recovery=%d target=%.1fdeg pair=%.0fmm turn-detect=(coherence %.2f torso %.1fdeg hands %d turning %d)",
                 g_controllerBodyAnchor.held,g_controllerBodyAnchor.rotating,tracked,walking,g_controllerBodyAnchor.reason,
                 g_controllerBodyAnchor.handTravel[0]*1000,g_controllerBodyAnchor.handTravel[1]*1000,
                 g_controllerBodyAnchor.offset.x*1000,g_controllerBodyAnchor.offset.z*1000,
                 g_bodyFollower.TrackingYaw()*57.2957795f,VR().HeadYawRadians()*57.2957795f,
                 g_controllerBodyAnchor.turnOutput*57.2957795f,g_bodyFollower.pendingPhysicalTurn*57.2957795f,
                 g_controllerBodyAnchor.heading.active,g_controllerBodyAnchor.heading.target*57.2957795f,
-                std::hypot(left.m[0][3]-right.m[0][3],left.m[2][3]-right.m[2][3])*1000);
+                std::hypot(left.m[0][3]-right.m[0][3],left.m[2][3]-right.m[2][3])*1000,
+                g_controllerBodyAnchor.turn.coherence,g_controllerBodyAnchor.turn.torso*57.2957795f,
+                int(g_controllerBodyAnchor.turn.handEvidence),int(g_controllerBodyAnchor.turn.turning));
         }
     }
 }

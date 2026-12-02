@@ -1,15 +1,19 @@
 #pragma once
 #include "BodyFollower.h"
+#include "BodyTurnDetector.h"
 
 namespace tr::firstperson {
-// Tracking-space adapter. Horizontal neck-pivot displacement belongs to roomscale;
-// controllers pose hands and never classify or veto movement. Inspired by
+// Tracking-space adapter. Horizontal neck-pivot displacement belongs to roomscale.
+// Body FACING comes from BodyTurnDetector: HMD and both controllers together
+// separate a physical turn (Lara rotates) from a head-only glance (she does
+// not). Controllers never veto translation. Inspired by
 // REFramework FirstPerson::update_player_roomscale / update_player_body_rotation
 // (22c713cef9372b918c08d3c0550fcec0ea6714e4), implemented for TR's existing sweep.
 // The legacy name is retained for rendering/calibration call-site compatibility.
 struct ControllerBodyAnchor {
     struct Heading {bool active=false;float target=0;} heading;
-    bool valid=false,held=false,rotating=false,translating=false,verticalHeading=false;
+    bool valid=false,held=false,rotating=false,translating=false;
+    BodyTurnDetector turn;
     uint64_t serial=0;double time=0;
     float base=0,yaw=0,height=0,positionYaw=0,turnOutput=0;
     int reason=0;float handTravel[2]{};
@@ -48,7 +52,7 @@ struct ControllerBodyAnchor {
     void Update(uint64_t frame,double now,Vec eye,Vec left,Vec right,float artificial,float bodyYaw,
                 bool tracked,bool walking,float headYaw=0,float neckMetres=.15f,Vec forward={},
                 float physicalHeightDrop=0,bool allowBodyTurn=true,float orientationYaw=NAN,
-                const Basis* orientations=nullptr) {
+                const Basis* orientations=nullptr,bool handsTracked=true) {
         if(!tracked || !Finite({IdentityBasis(),eye}) ||
            !std::isfinite(now+artificial+bodyYaw+headYaw+neckMetres)) {Reset();return;}
         if(valid && serial==frame && base==artificial)return;
@@ -68,24 +72,30 @@ struct ControllerBodyAnchor {
         head={eye.x-offset.x,height,eye.z-offset.z};
         translating=!fresh && Length(Flat(Sub(head,before)))>1.e-6f;
         held=!translating;
-        Vec facing=forward;
+        // Gaze yaw stays defined at every pitch: when looking down at Lara's
+        // hips the top of the head points forward, so it carries the heading.
+        Vec facing=forward,up{0,1,0};
         if(orientations && Finite({orientations[0],{}})) {
             const auto& r=orientations[0].r;
             facing={-r[0][2],-r[1][2],r[2][2]};
-        }
-        float target=std::isfinite(orientationYaw)?orientationYaw:headYaw;
-        if(Finite({IdentityBasis(),facing}) && Length(facing)>.1f) {
-            // A rolled right axis acquires apparent yaw when looking down.
-            // Project gaze instead: pitch/roll cannot rotate a fixed heading.
-            // Only the near-vertical singularity needs a held last heading.
+            up={r[0][1],r[1][1],-r[2][1]};
+        } else if(Finite({IdentityBasis(),facing})) {
             const float horizontal=std::hypot(facing.x,facing.z);
-            if(horizontal<.1f)verticalHeading=true;
-            else if(horizontal>.15f)verticalHeading=false;
-            target=verticalHeading ? (fresh?bodyYaw:yaw) : std::atan2(facing.x,facing.z);
+            if(horizontal>.0001f) up={-facing.x*facing.y/horizontal,horizontal,-facing.z*facing.y/horizontal};
         }
-        yaw=allowBodyTurn ? BodyAngle(target) : bodyYaw;
-        rotating=allowBodyTurn && std::fabs(BodyAngle(yaw-bodyYaw))>1.e-6f;
-        heading.active=allowBodyTurn;heading.target=yaw;
+        const float fallback=std::isfinite(orientationYaw)?orientationYaw:headYaw;
+        const float gaze=Finite({IdentityBasis(),facing}) && Length(facing)>.1f ?
+            BodyTurnDetector::GazeYaw(facing,up,fallback) : fallback;
+        // Rotation is judged about the neck, not the eyes, so a glance's own
+        // head swing cannot look like the hands orbiting the body.
+        const Vec neck=Sub(eye,lever);
+        const float facingTarget=turn.Update(now,gaze,neck,left,right,handsTracked,{},bodyYaw);
+        yaw=allowBodyTurn ? facingTarget : bodyYaw;
+        rotating=allowBodyTurn && turn.turning;
+        // Heading recovery is live only while a turn runs or the rendered body
+        // has not yet reached its target. Glances leave it idle.
+        heading.active=allowBodyTurn && (rotating || std::fabs(BodyAngle(yaw-bodyYaw))>1.e-4f);
+        heading.target=yaw;
         reason=walking?3:translating?1:rotating?2:0;
         serial=frame;time=now;base=artificial;
         const Vec hands[2]={left,right};

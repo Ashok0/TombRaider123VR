@@ -2,6 +2,8 @@ C:\dev\TombRaider123VR\src\Callsite.cpp;C:\dev\TombRaider123VR\build\obj\x64\Rel
 C:\dev\TombRaider123VR\src\DynamicBones.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\DynamicBones.obj
 C:\dev\TombRaider123VR\src\BoneSkin.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\BoneSkin.obj
 C:\dev\TombRaider123VR\src\Config.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\Config.obj
+C:\dev\TombRaider123VR\src\VRMenu.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\VRMenu.obj
+C:\dev\TombRaider123VR\src\VRNativeMenu.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\VRNativeMenu.obj
 C:\dev\TombRaider123VR\src\dllmain.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\dllmain.obj
 C:\dev\TombRaider123VR\src\Engine.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\Engine.obj
 C:\dev\TombRaider123VR\src\EnhancedEffects.cpp;C:\dev\TombRaider123VR\build\obj\x64\Release\EnhancedEffects.obj
