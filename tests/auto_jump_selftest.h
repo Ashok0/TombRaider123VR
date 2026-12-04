@@ -1,6 +1,6 @@
 namespace {
 float autoJumpYaw=0;
-int autoJumpEdge=4096,autoJumpDrop=1024,autoJumpLaunch=-1,autoJumpQueries=0;
+int autoJumpEdge=4096,autoJumpDrop=1024,autoJumpLaunch=-1,autoJumpAccept=-1,autoJumpQueries=0;
 bool autoJumpMissing=false,autoJumpReject=false,autoJumpNarrow=false;
 void* __cdecl AutoJumpFloor(int32_t,int32_t,int32_t,int16_t* room) {
     ++autoJumpQueries;*room=9;return autoJumpMissing ? nullptr : item;
@@ -16,6 +16,7 @@ void __cdecl NativeAutoJumpTick(uint8_t* target,void*) {
     auto& body=Field<PHD_3DPOS>(off::item_pos);
     jumpObservedInput=*Ptr<uint32_t>(dll.input);
     if(state==1 && (jumpObservedInput&0x10) && !autoJumpReject) {
+        autoJumpAccept=int(std::lround(body.x_pos*std::sin(autoJumpYaw)+body.z_pos*std::cos(autoJumpYaw)));
         state=Field<int16_t>(off::item_goal_state)=3;
         Field<int16_t>(off::item_anim_number)=16;frame=360;
     } else if(state==3) ++frame;
@@ -50,7 +51,7 @@ void AutoJumpSetup(int game,bool first) {
         animationTable[index].state=3;animationTable[index].velocity=47<<16;
         animationTable[index].first=360;animationTable[index].last=366;
     }
-    autoJumpYaw=0;autoJumpEdge=4096;autoJumpDrop=1024;autoJumpLaunch=-1;autoJumpQueries=0;
+    autoJumpYaw=0;autoJumpEdge=4096;autoJumpDrop=1024;autoJumpLaunch=-1;autoJumpAccept=-1;autoJumpQueries=0;
     autoJumpMissing=autoJumpReject=autoJumpNarrow=false;
     g_hLaraAboveWater.m_trampoline=reinterpret_cast<void*>(&NativeAutoJumpTick);
 }
@@ -73,8 +74,12 @@ void TestAutomaticJump() {
                 g_groundJump.until=TurnTime()-1;
             }
         }
-        Check(autoJumpLaunch>=0 && edge-autoJumpLaunch>0 && edge-autoJumpLaunch<=49,
-              "TR1-3 held Jump launches in the last supported running tick across views and headings");
+        Check(autoJumpAccept>=0 && edge-autoJumpAccept>0 && edge-autoJumpAccept<=49,
+              "TR1-3 held Jump is accepted on the last supported running stride across views and headings");
+        // Like a late native press, the run-up glides over the ledge and gravity
+        // starts ~7 strides beyond it; taking off at the edge falls short.
+        Check(autoJumpLaunch-edge>=270 && autoJumpLaunch-edge<=329,
+              "held Jump keeps the full run-up past the ledge (native maximum distance)");
         Check(g_groundJump.edgeBlocked && !g_groundJump.edgeWaiting,"takeoff consumes a long automatic hold");
         Check(Field<int16_t>(off::item_room_number)==0,"edge queries never change Lara's room");
         Field<int16_t>(18)=Field<int16_t>(20)=1;Field<int16_t>(24)=0;Field<uint16_t>(off::item_flags)=0;
@@ -82,7 +87,7 @@ void TestAutomaticJump() {
         Check(!(jumpObservedInput&0x10),"holding through landing does not queue another jump");
     }
     for(int game:{1,2,3}) for(int terrain:{0,256,384,-512,-32512,1024}) {
-        AutoJumpSetup(game,true);autoJumpEdge=200;autoJumpDrop=terrain;autoJumpMissing=terrain==1024;
+        AutoJumpSetup(game,true);autoJumpEdge=40;autoJumpDrop=terrain;autoJumpMissing=terrain==1024;
         AutoJumpPoll();Detour_LaraAboveWater(item,nullptr);
         Check(bool(jumpObservedInput&0x10)==(terrain==-32512),"only a verified drop triggers auto jump, not a step/wall/missing floor query");
     }
@@ -96,10 +101,10 @@ void TestAutomaticJump() {
         Check(bool(jumpObservedInput&0x10)==(mode==0),"quick release jumps; long release, stop, side movement, level and water cancel hold");
         if(mode==3) Check((jumpObservedInput&Directions)==StepRight,"cancelled hold preserves native sidestep movement");
     }
-    AutoJumpSetup(1,true);autoJumpEdge=200;autoJumpNarrow=true;
+    AutoJumpSetup(1,true);autoJumpEdge=40;autoJumpNarrow=true;
     AutoJumpPoll();Detour_LaraAboveWater(item,nullptr);
     Check(jumpObservedInput&0x10,"sampling whole run-up detects a narrow gap with solid ground beyond it");
-    AutoJumpSetup(1,true);autoJumpEdge=350;autoJumpReject=true;
+    AutoJumpSetup(1,true);autoJumpEdge=40;autoJumpReject=true;
     AutoJumpPoll();Detour_LaraAboveWater(item,nullptr);
     Check(g_groundJump.edgeWaiting && !g_groundJump.edgeBlocked,"native clearance rejection retains queued hold");
     AutoJumpSetup(1,true);Field<int16_t>(18)=Field<int16_t>(20)=2;Field<int16_t>(24)=103;

@@ -4114,29 +4114,26 @@ void PrepareGroundDirection(uint8_t* item,uint32_t action) {
 }
 
 // Native run -> jump clips 16/18 each move forward for seven grounded frames
-// before their end command enables gravity. Read their run-up from the loaded
-// table, and allow one more running tick when deciding whether to keep waiting.
-// Installed TR1-3 PDP dispatch/commands are checked by verify_jump_priority.py.
+// before their end command enables gravity. Their state-3 collision
+// (lara_col_forwardjump) has no run-off-the-edge test while gravity is off, so
+// a jump accepted on the last supported running stride glides over the drop
+// for the whole run-up -- the original game's late-press maximum-distance
+// jump. Hold Jump until the NEXT stride would leave the floor. Releasing it
+// earlier, to finish the run-up at the edge, took off up to eight strides
+// short and missed the widest gaps. Every stride frame dispatches state 3
+// (verify_jump_priority.py), so the last stride is always accepted.
 int RunningJumpLookahead() {
     if (!g_boundDll->anims || !g_boundDll->getFloor || !g_boundDll->getHeight) return 0;
     const auto* anims=*Ptr<const uint8_t*>(g_boundDll->anims);
     if (!anims) return 0;
-    int distance=0;
-    bool immediate=g_active && g_nativeJumpCompression;
     for (int clip:{16,18}) {
         const auto* a=anims+clip*off::anim_stride;
         const int frames=*reinterpret_cast<const int16_t*>(a+off::anim_frame_end)-*reinterpret_cast<const int16_t*>(a+off::anim_frame_base)+1;
         const int speed=*reinterpret_cast<const int32_t*>(a+12)>>16;
         if (*reinterpret_cast<const int16_t*>(a+10)!=3 || frames!=7 || speed!=47 ||
             *reinterpret_cast<const int32_t*>(a+16)!=0) return 0;
-        const auto* airborne=anims+(clip+1)*off::anim_stride;
-        immediate=immediate && *reinterpret_cast<const int16_t*>(a+off::anim_commands)==BoundGame()+2 &&
-            *reinterpret_cast<const int16_t*>(a+24)==clip+1 &&
-            *reinterpret_cast<const int16_t*>(a+26)==*reinterpret_cast<const int16_t*>(airborne+off::anim_frame_base) &&
-            *reinterpret_cast<const int16_t*>(airborne+off::anim_state)==3;
-        distance=(frames+1)*speed;
     }
-    return immediate ? 47 : distance;
+    return 47; // one running stride
 }
 
 bool RunningJumpEdgeAhead(const uint8_t* item,int distance) {

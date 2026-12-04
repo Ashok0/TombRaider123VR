@@ -185,11 +185,13 @@ void TestJumpPort() {
         PortSetup(game,1,{0,1});Field<int16_t>(26)=int16_t(stride);*Ptr<uint32_t>(dll.input)=0x11;
         if(!first) {g_active=g_runtimeEnabled=g_haveHeading=false;g_headingItem=nullptr;}
         Detour_LaraAboveWater(item,nullptr);
-        Check(Field<int16_t>(24)==(stride+1<=11?(first?19:18):(first?17:16)),
-              "running jump preserves native leading-leg animation and third-person timing");
+        // Both views keep the grounded run-up: lara_col_forwardjump glides Lara
+        // over a ledge during it, which maximum-distance gaps depend on.
+        Check(Field<int16_t>(24)==(stride+1<=11?18:16) && !(Field<uint16_t>(off::item_flags)&8),
+              "running jump keeps the native leading-leg run-up in both views");
         dll.getFloor=uint32_t(reinterpret_cast<uint64_t>(&AutoJumpFloor)-g_boundBase);
         dll.getHeight=uint32_t(reinterpret_cast<uint64_t>(&AutoJumpHeight)-g_boundBase);
-        Check(RunningJumpLookahead()==(first?47:376),"ledge lookahead matches each camera mode's takeoff delay");
+        Check(RunningJumpLookahead()==47,"ledge assist waits for the last supported stride in both views");
     }
     for(int game:{1,2,3}) for(int blocker=0;blocker<12;++blocker) {
         PortSetup(game,2,{0,-1});Field<int16_t>(20)=15;

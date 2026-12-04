@@ -69,13 +69,10 @@ void SkipFirstPersonJumpPreparation(uint8_t* item) {
         state=*reinterpret_cast<const int16_t*>(a+10);
         g_groundMoveAction=0;g_stabilizeRoot=g_hardStopRoot=false;g_rootMotion.Reset();
     };
-    // lara_as_run has already accepted this request (including stride and
-    // clearance). Preserve its left/right leading-leg airborne animation.
-    if(state==1 && goal==3 && clip==0 && frame>=0 && frame<=21) {
-        const int takeoff=frame+1<=11 ? 18 : 16;
-        if(validTakeoff(takeoff,3,takeoff+1,7)) launch(takeoff);
-        return;
-    }
+    // Running jumps keep their native seven-frame run-up. lara_col_forwardjump
+    // carries Lara over a ledge during those grounded frames; skipping them
+    // launched her up to ~376 units early and short of maximum-distance gaps.
+    // Only the stationary compression (no horizontal travel) is skipped below.
     const bool entering=state==2 && goal==15 && (clip==11 || clip==103);
     const bool compressing=state==15 && clip==73;
     if(!entering && !compressing) return;
