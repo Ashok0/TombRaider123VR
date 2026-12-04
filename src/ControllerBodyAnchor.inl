@@ -81,10 +81,9 @@ void BodyTrackingOffset(float& right,float& forward,bool physical) {
 void BodyRenderTrackingOffset(float& right,float& forward) {
     UpdateControllerBodyAnchor();VR().FirstPersonViewOffset(right,forward);
     auto offset=g_controllerBodyAnchor.renderOffset;
-    const float scale=LiveWorldUnitsPerMetre();
-    if(g_controllerBodyAnchor.valid && g_groundEye.valid && scale>1) {
+    if(g_controllerBodyAnchor.valid && g_groundEye.valid && LiveWorldUnitsPerMetre()>1) {
         const float yaw=g_controllerBodyAnchor.TrackingYaw(g_bodyFollower,TurnTime(),VR().HeadYawRadians());
-        offset=g_controllerBodyAnchor.MeshOffset({g_groundEye.bodyLocal.x/scale,0,g_groundEye.bodyLocal.z/scale},yaw);
+        offset=g_controllerBodyAnchor.MeshOffset(yaw);
     }
     right-=offset.x;forward-=offset.z;
 }

@@ -56,7 +56,7 @@ static void Inputs(const Pose& p,float& gaze,Vec& pivot) {
 }
 enum Kind {Glance,Turn,Report};
 struct Window {const char* name;unsigned long long first,last;Kind kind;};
-struct Result {float maxDrift=0,finalError=0,gazeSpan=0,bodySpan=0;unsigned long long firstTurn=0;int frames=0;};
+struct Result {float maxDrift=0,finalError=0,gazeSpan=0,bodySpan=0,offCentre=0;unsigned long long firstTurn=0;int frames=0;};
 // integrated=false: the detector alone. integrated=true: the production path,
 // ControllerBodyAnchor feeding BodyFollower with the rendered yaw fed back,
 // measuring the facing Lara's mesh is actually drawn with.
@@ -85,6 +85,8 @@ static std::map<std::string,Result> Replay(const std::vector<Pose>& source,const
             r.bodySpan=std::max(r.bodySpan,std::fabs(BodyAngle(body-startBody[w.name])));
             if((integrated ? anchor.rotating : detector.turning) && !r.firstTurn) r.firstTurn=p.frame;
             r.finalError=std::fabs(BodyAngle(body-gaze));
+            // Horizontal distance between the camera and Lara's rendered eye.
+            if(integrated) r.offCentre=Length(Flat(anchor.MeshOffset(body)));
         }
     }
     return results;
@@ -97,11 +99,12 @@ static void Session(const char* label,const std::string& path,const std::vector<
             const auto it=results.find(w.name);
             if(it==results.end()){std::printf("  %s: window %s missing\n",label,w.name);Check(false,"window present");continue;}
             const auto& r=it->second;
-            std::printf("%-10s %-8s %-8s %-26s head swing %6.1f  Lara moved %6.1f  end error %6.1f  first turn %llu\n",
-                label,integrated?"rendered":"detector",mirror?"mirror":"recorded",w.name,Deg(r.gazeSpan),Deg(r.bodySpan),Deg(r.finalError),r.firstTurn);
+            std::printf("%-10s %-8s %-8s %-26s head swing %6.1f  Lara moved %6.1f  end error %6.1f  off-centre %5.1f cm  first turn %llu\n",
+                label,integrated?"rendered":"detector",mirror?"mirror":"recorded",w.name,Deg(r.gazeSpan),Deg(r.bodySpan),Deg(r.finalError),r.offCentre*100,r.firstTurn);
             if(w.kind==Turn) {
                 Check(r.bodySpan>r.gazeSpan*.6f,"physical turn rotates Lara");
                 Check(r.finalError<.35f,"Lara ends a physical turn facing within 20 degrees of the player");
+                if(integrated) Check(r.offCentre<.04f,"after a physical turn the camera is centred on Lara's head (within 4 cm)");
             } else if(w.kind==Glance) Check(r.maxDrift<.0873f,"head-only glance leaves Lara's facing within 5 degrees");
         }
     }

@@ -15,7 +15,7 @@ struct ControllerBodyAnchor {
     bool valid=false,held=false,rotating=false,translating=false;
     BodyTurnDetector turn;
     uint64_t serial=0;double time=0;
-    float base=0,yaw=0,height=0,positionYaw=0,turnOutput=0;
+    float base=0,yaw=0,height=0,neckLength=.15f,turnOutput=0;
     int reason=0;float handTravel[2]{};
     Vec head{},offset{},visualHead{},visualOffset{},visualCorrection{},renderHead{},renderOffset{};
     Vec previousHands[2]{},neckReference{};
@@ -44,10 +44,14 @@ struct ControllerBodyAnchor {
             return follower.TrackingYaw();
         return valid?yaw:headYaw;
     }
-    Vec MeshOffset(Vec modelEye,float bodyYaw) const {
-        // Changing facing alone must not orbit the mesh around the calibrated
-        // model-eye offset. Translation still follows the HMD exactly once.
-        return Sub(offset,Sub(YawVector(modelEye,bodyYaw),YawVector(modelEye,positionYaw)));
+    // Camera minus Lara's eye. Her eye sits one neutral neck lever in front of
+    // the player's neck pivot along HER facing: a glance (fixed facing) leaves
+    // it planted while the camera swings about the neck, and once a physical
+    // turn brings her facing to the gaze it lands exactly on the camera again.
+    // It must not depend on the yaw at which tracking began; that history made
+    // the camera orbit off-centre during real turns until a full revolution.
+    Vec MeshOffset(float bodyYaw) const {
+        return Sub(Add(offset,neckReference),YawVector({0,0,neckLength},bodyYaw));
     }
     void Update(uint64_t frame,double now,Vec eye,Vec left,Vec right,float artificial,float bodyYaw,
                 bool tracked,bool walking,float headYaw=0,float neckMetres=.15f,Vec forward={},
@@ -60,7 +64,7 @@ struct ControllerBodyAnchor {
         const Vec lever=NeckLever(neckMetres,headYaw,forward,orientations);
         const Vec before=head;
         if(fresh) {
-            Reset();valid=true;positionYaw=bodyYaw;height=eye.y;
+            Reset();valid=true;height=eye.y;
             neckReference=lever;
         }
         // This reference belongs to physical tracking space, just like the
@@ -69,6 +73,7 @@ struct ControllerBodyAnchor {
         // Never rewrite vertical tracking/calibration, or accumulate deltas
         // across a reset. The VR origin and collision consumer own rebasing.
         offset=Sub(lever,neckReference);
+        neckLength=std::clamp(neckMetres,0.f,.4f);
         head={eye.x-offset.x,height,eye.z-offset.z};
         translating=!fresh && Length(Flat(Sub(head,before)))>1.e-6f;
         held=!translating;
