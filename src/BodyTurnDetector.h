@@ -90,9 +90,11 @@ struct BodyTurnDetector {
         // turned, whatever the hands did (also covers lost controllers).
         const float limit=handEvidence ? s.neckLimit : s.untrackedSlack;
         const float twist=BodyAngle(gazeYaw-torso);
-        if(std::fabs(twist)>limit) {torso=BodyAngle(gazeYaw-std::copysign(limit,twist));lastRotation=now;}
+        bool beyondNeck=false;
+        if(std::fabs(twist)>limit) {torso=BodyAngle(gazeYaw-std::copysign(limit,twist));lastRotation=now;beyondNeck=true;}
         const float deviation=BodyAngle(torso-body);
-        if(!turning && std::fabs(deviation)>s.deadband) turning=true;
+        // Exceeding the neck limit is conclusive: no deadband before following.
+        if(!turning && (beyondNeck || std::fabs(deviation)>s.deadband)) turning=true;
         if(turning) {
             // A turn that began mid-glance carries the old head/torso offset
             // with it. Physical turns end with head and shoulders realigned,
