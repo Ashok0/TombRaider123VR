@@ -17,6 +17,8 @@
 #include "MotionGunMath.h"
 #include "FlareThrowMotion.h"
 #include "MotionGunInput.h"
+#include "PumpAction.h"
+#include "ShotgunSlide.h"
 #include "FirstPersonIK.h"
 #include "BodyFollower.h"
 #include "ControllerBodyAnchor.h"
@@ -396,6 +398,22 @@ PHD_3DPOS g_firingPose{};
 motiongun::Vec g_firingDirection{};
 unsigned g_autoAimTraceShots=0;
 motiongun::TriggerInput g_gunTriggers;
+motiongun::PumpAction g_shotgunPump;
+motiongun::ShotgunSlide g_shotgunSlide;
+motiongun::PumpGesture g_shotgunPumpGesture;
+// Shotgun slide geometry (shared TR1-3 HAND_[BARE_]SHOTGUN.TRM forend, fully
+// weighted to wrist 10): it can travel ~16 model units back along -Y.
+constexpr float kShotgunSlideTravel=16.f;
+struct ShotgunBinding {
+    const uint8_t* item=nullptr;
+    uint64_t base=0;
+    int game=-1,level=-1;
+    motiongun::Frame leftGrip{}; // native two-hand left wrist, in right wrist space
+    motiongun::Vec travel{};     // full slide travel toward the receiver, right wrist space
+    uint64_t since=0;            // pose serial of first capture; applies from the next frame
+} g_shotgunBinding;
+uint64_t g_shotgunSlideSerial=0;
+double g_shotgunLastShot=-10;
 motiongun::EquipInput g_gunEquip;
 int g_triggerWeapon=0;
 locomotion::Vec g_dragPrevious, g_dragCurrent, g_dragShown;
@@ -1911,9 +1929,55 @@ bool TrackedControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& c
 }
 
 
+void LimitConnectedWeaponWrist(uint8_t* item,int hand,motiongun::Frame& wrist);
+bool MotionTriggerMode();
+// While the shotgun is ready, the left wrist is the native two-hand grip on
+// the tracked gun, moved back by the racked slide, wherever the real left
+// controller is. The left controller only supplies the pump motion.
+void ApplyShotgunGrip(motiongun::Frame& left) {
+    auto* item=g_boundDll ? *Ptr<uint8_t*>(g_boundDll->laraItem) : nullptr;
+    const auto& b=g_shotgunBinding;
+    if(!Cfg().firstPersonShotgunPump || !item || CurrentMotionWeapon()!=4 ||
+       *Ptr<int16_t>(g_boundDll->lara+2)!=4 || !MotionTriggerMode() ||
+       b.item!=item || b.base!=g_boundBase || b.game!=int(g_boundDll->module[4]) ||
+       b.level!=AppFlag(drva::app_off::level) ||
+       // A grip first captured during this frame's right-hand draw starts next
+       // frame, so the body, forearm and hand passes of one frame all agree.
+       VR().PoseSerial()<=b.since) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();return; }
+    motiongun::Frame right{};motiongun::Basis controller{};
+    if(!TrackedControllerWrist(1,right,controller)) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();return; }
+    LimitConnectedWeaponWrist(item,1,right);
+    const float units=LiveWorldUnitsPerMetre();
+    const auto grip=motiongun::Multiply(right,b.leftGrip);
+    const auto back=motiongun::Transform(right.basis,b.travel);
+    const float length=std::sqrt(motiongun::Dot(back,back));
+    if(!(length>1e-3f) || !(units>1)) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();return; }
+    if(VR().PoseSerial()!=g_shotgunSlideSerial) {
+        g_shotgunSlideSerial=VR().PoseSerial();
+        // Raw controller positions (no wrist rotation or grip offsets), left
+        // relative to right: aiming, twisting and walking cannot look like a
+        // push. Only a deliberate forward push along the barrel pumps.
+        float lr=0,ld=0,lf=0,rr=0,rd=0,rf=0;
+        const bool valid=VR().FirstPersonControllerOffset(0,lr,ld,lf) &&
+                         VR().FirstPersonControllerOffset(1,rr,rd,rf);
+        const auto l=motiongun::HandInWorld({},lr,ld,lf,g_heading.base,1.f);
+        const auto r=motiongun::HandInWorld({},rr,rd,rf,g_heading.base,1.f);
+        const float rel[3]={l.x-r.x,l.y-r.y,l.z-r.z};
+        const float forward[3]={-back.x/length,-back.y/length,-back.z/length};
+        const double now=TurnTime();
+        if(g_shotgunPumpGesture.Update(valid,rel,forward,now) && !g_shotgunPump.chambered) {
+            g_shotgunSlide.Rack(now);
+            LogF("firstperson: shotgun pump push detected");
+        }
+        if(g_shotgunSlide.Update(now)) { g_shotgunPump.Rack();VR().GunShotHaptic(0); }
+    }
+    left={grip.basis,motiongun::Add(grip.origin,motiongun::Scale(back,g_shotgunSlide.travel))};
+}
+
 bool BuildControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& controller) {
     motiongun::Vec local{};
     if (!TrackedControllerWrist(hand,out,controller,&local)) return false;
+    if (hand==0) ApplyShotgunGrip(out);
     AttachPhysicalSwitchHand(hand,out,motiongun::Transform(out,local));
     return true;
 }
@@ -3469,6 +3533,49 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
     motiongun::Frame bind{},correction{};
     if (!motiongun::Inverse(inverseBind,bind)) { g_motionPoseFailure[g_renderArm]="bind-inverse-invalid"; return; }
     const auto wrist=motiongun::Multiply(palette,bind);
+    if (!unarmed && g_renderArm==1 && CurrentMotionWeapon()==4 && g_shotgunPump.chambered &&
+        TurnTime()-g_shotgunLastShot>1.5) {
+        // Record the authored two-hand hold while no native recoil/pump clip
+        // is moving the left hand: left wrist relative to the right wrist.
+        motiongun::Frame leftInverseBind{},leftBind{},rightInverse{};
+        int leftPivot=13;
+        bool haveLeft=false;
+        if (bones>0) {
+            const auto* mapping=*reinterpret_cast<const int32_t* const*>(geom+48);
+            const auto* poses=*reinterpret_cast<const float* const*>(geom+72);
+            leftPivot=-1;
+            for (int i=0;mapping && i<count;++i) if (mapping[i]==13) { leftPivot=i; break; }
+            if (leftPivot>=0 && poses) {
+                leftInverseBind=motiongun::HdInverseBind(motiongun::ReadRows(poses+leftPivot*12));
+                haveLeft=true;
+            }
+        } else if (leftPivot<count) {
+            const float* leftBindMatrix=reinterpret_cast<const float*>(obj+192)+leftPivot*16;
+            for (int row=0;row<3;++row)
+                for (int col=0;col<3;++col)
+                    leftInverseBind.basis.r[row][col]=leftBindMatrix[col*4+row];
+            leftInverseBind.origin={leftBindMatrix[12],leftBindMatrix[13],leftBindMatrix[14]};
+            haveLeft=true;
+        }
+        if (haveLeft && motiongun::Inverse(leftInverseBind,leftBind) && motiongun::Inverse(wrist,rightInverse)) {
+            const auto left=motiongun::Multiply(motiongun::ReadRows(joints+leftPivot*12),leftBind);
+            const auto grip=motiongun::Multiply(rightInverse,left);
+            const auto travel=motiongun::Transform(rightInverse.basis,
+                motiongun::Transform(palette.basis,{0,-kShotgunSlideTravel,0}));
+            const float reach=std::sqrt(motiongun::Dot(grip.origin,grip.origin));
+            if (std::isfinite(reach) && reach<LiveWorldUnitsPerMetre() &&
+                motiongun::Dot(travel,travel)>1e-4f) {
+                const int game=int(g_boundDll->module[4]),level=AppFlag(drva::app_off::level);
+                const bool same=g_shotgunBinding.item==item && g_shotgunBinding.base==g_boundBase &&
+                    g_shotgunBinding.game==game && g_shotgunBinding.level==level;
+                if (!same)
+                    LogF("firstperson: shotgun two-hand grip captured reach=%.0f travel=%.1f",
+                         reach,std::sqrt(motiongun::Dot(travel,travel)));
+                g_shotgunBinding={item,g_boundBase,game,level,grip,travel,
+                    same ? g_shotgunBinding.since : VR().PoseSerial()};
+            }
+        }
+    }
     motiongun::Frame desired{gun.basis,motiongun::Add(
         wrist.origin,motiongun::Sub(gun.hand,gun.nativeHand))};
     if(g_boundDll->w2vMatrix) {
@@ -3673,6 +3780,8 @@ int32_t FireWeaponForCaller(uint64_t caller,int32_t weapon,void* target,void* ex
     g_firingHand=prior;
     // Native miss is -1, hit is 1, and no ammunition is 0.
     if (result) RecordGunShotHaptic(hand);
+    // A shotgun volley that actually fired must be pumped before the next.
+    if (result && weapon==4) { g_shotgunPump.Fired();g_shotgunLastShot=TurnTime(); }
     if (trace) {
         const int hpAfter=target ? *reinterpret_cast<int16_t*>(
             static_cast<uint8_t*>(target)+off::item_hit_points) : 0;
@@ -5780,6 +5889,13 @@ const float* FirstPersonBodySkin(uint32_t& visibleJoints) {
     visibleJoints=g_bodySkinMask;
     return g_bodySkinScope && g_bodySkinReady && g_renderArm<0 && g_transitionHand<0 ? g_bodyRenderPalette : nullptr;
 }
+bool FirstPersonShotgunSlide(float offset[4]) {
+    offset[0]=offset[1]=offset[2]=offset[3]=0;
+    if (g_renderArm!=1 || FirstPersonShadowPass() || !g_boundDll || !g_boundBase ||
+        CurrentMotionWeapon()!=4 || !Cfg().firstPersonShotgunPump || !MotionReady()) return false;
+    offset[1]=-kShotgunSlideTravel*(g_shotgunSlide.gripped ? g_shotgunSlide.travel : 0.f);
+    return true;
+}
 const float* FirstPersonHandSkin(int& wristJoint) {
     wristJoint=g_renderWrist;
     return (g_renderArm>=0 || g_transitionHand>=0) && g_renderWrist>=0 ? g_handSkinPalette : nullptr;
@@ -5892,6 +6008,19 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
         g_gunEquip.desiredArmed && !g_gunEquip.consumeY,
         rawLeft && !g_gunEquip.blockLeft,right>30,now);
     if (!DualMotionWeapon(weapon)) g_gunTriggers.Clear(0);
+    // Physical pump: Lara's left hand racks the shotgun between shots.
+    // Without a left-controller pose, keep native firing rather than lock out.
+    bool shotgunUnpumped=false;
+    if (weapon==4 && motion && Cfg().firstPersonShotgunPump && status==4) {
+        vr::HmdMatrix34_t l{},r{};
+        const bool poses=VR().ControllerPose(0,l) && VR().ControllerPose(1,r);
+        const float distance=poses ? std::sqrt(
+            (l.m[0][3]-r.m[0][3])*(l.m[0][3]-r.m[0][3])+(l.m[1][3]-r.m[1][3])*(l.m[1][3]-r.m[1][3])+
+            (l.m[2][3]-r.m[2][3])*(l.m[2][3]-r.m[2][3])) : NAN;
+        if (!g_shotgunSlide.gripped && g_shotgunPump.Sample(poses,distance)) VR().GunShotHaptic(0);
+        shotgunUnpumped=poses && !g_shotgunPump.chambered;
+        if (shotgunUnpumped) g_gunTriggers.Clear(1);
+    } else if (weapon!=4 || status==0 || !Cfg().firstPersonShotgunPump) g_shotgunPump.Reset();
     if(g_holsters.active) {
         if(!g_holsters.CanFire(0,rawLeft)) g_gunTriggers.Clear(0);
         if(!g_holsters.CanFire(1,right>30)) g_gunTriggers.Clear(1);
@@ -5901,6 +6030,8 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
     left=0;
     if (status==4 && motion && weapon<=3)
         right=g_gunTriggers.WantsShot() ? 255 : 0;
+    // Long guns pass RT through as native Action; hold it until pumped.
+    if (shotgunUnpumped) right=0;
     // Unarmed/busy RT is also native grab/Action; preserve it in those states.
     if (status==4 && (!g_gunEquip.desiredArmed || g_gunEquip.consumeY)) right=0;
     return g_gunEquip.consumeY;

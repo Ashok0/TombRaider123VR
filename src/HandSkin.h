@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdlib>
 #include <string>
 
 namespace tr::handskin {
@@ -58,7 +59,24 @@ inline bool Patch(std::string& vertex, std::string& fragment) {
         "uniform vec4 uTrackedHand;\nout float vTrackedHandWeight;\n"
         "uniform vec4 uTrackedShadow;\n"
         "uniform vec4 uVisibleBody;\nout float vVisibleBodyWeight;\n"
-        "uniform vec4 uBodyWristSeams;\nout float vBodyWristWeight;\n");
+        "uniform vec4 uBodyWristSeams;\nout float vBodyWristWeight;\n"
+        "uniform vec4 uShotgunSlide;\nuniform vec4 uShotgunSlideRange[8];\n");
+    // Shotgun pump slide: up to 16 vertex ranges (two per vec4) of the
+    // right-hand gun mesh move in bind/model space before skinning. Off
+    // (w=0) for every other draw. gl_VertexID needs GLSL 1.30+.
+    const char* coordLine="vec4 coord = vec4(aCoord, 1.0);";
+    const auto coordAt=vertex.find(coordLine);
+    const auto versionAt=vertex.find("#version");
+    const int version=versionAt==std::string::npos ? 0 : std::atoi(vertex.c_str()+versionAt+8);
+    if (version>=130 && coordAt!=std::string::npos && vertex.find(coordLine,coordAt+1)==std::string::npos)
+        vertex.insert(coordAt+std::char_traits<char>::length(coordLine),
+            "\n    if (uShotgunSlide.w > 0.5) {\n"
+            "        for (int r = 0; r < 8; ++r) {\n"
+            "            vec4 g = uShotgunSlideRange[r];\n"
+            "            if ((gl_VertexID >= int(g.x) && gl_VertexID <= int(g.y)) ||\n"
+            "                (gl_VertexID >= int(g.z) && gl_VertexID <= int(g.w))) { coord.xyz += uShotgunSlide.xyz; break; }\n"
+            "        }\n"
+            "    }\n");
     fragment.insert(brace+1,
         "\n    if (uTrackedHand.w > 0.5 && vTrackedHandWeight < 0.5) discard;\n"
         "    if (uVisibleBody.w > 0.5 && vVisibleBodyWeight < 0.5 && !(vBodyWristWeight > 0.0 && vVisibleBodyWeight > 0.0)) discard;\n");

@@ -19,6 +19,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <unordered_map>
+#include <algorithm>
 
 namespace tr {
 namespace {
@@ -285,6 +287,8 @@ struct ProgramState {
     bool bodyMaskLive = false;
     GLint locShadow = -2;
     bool shadowLive = false;
+    GLint locSlide = -2, locSlideRange = -2;
+    bool slideLive = false;
 };
 ProgramState g_prog[kMaxProgram];
 
@@ -1039,6 +1043,109 @@ void BoneSkinResetRegion() {
     // Keep per-program live flags: the next non-body draw must clear uniforms.
 }
 
+// Shotgun pump slide: find the forend's vertex ranges in the bound right-hand
+// shotgun mesh, once per buffer. The forend is one welded surface fully
+// weighted to wrist 10 with a known bind-space footprint; matching by
+// connectivity (not a box) keeps the barrel and magazine tube still.
+struct SlideRange { GLuint vao=0, vertices=0, indices=0; GLint vertexBytes=0, elementBytes=0;
+                    int count=0; float ranges[32]{}; };
+std::vector<SlideRange> g_slideRanges;
+
+const SlideRange* MeasureShotgunSlide(GLuint program) {
+    Attr coord,joints,weights;
+    if (!QueryAttr(program,"aCoord",coord) || !QueryAttr(program,"aLight",joints) ||
+        !QueryAttr(program,"aColor",weights) || coord.size<3 || joints.size<3 || weights.size<3 ||
+        coord.buf!=joints.buf || coord.buf!=weights.buf) return nullptr;
+    GLint vao=0,ibo=0,oldBuffer=0,vertexBytes=0,elementBytes=0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
+    glGetIntegerv(0x8895 /* GL_ELEMENT_ARRAY_BUFFER_BINDING */,&ibo);
+    if (!ibo) return nullptr;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldBuffer);
+    gl::BindBuffer(GL_ARRAY_BUFFER,coord.buf);
+    gl::GetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&vertexBytes);
+    gl::GetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&elementBytes);
+    // Buffer names can be reused by a later level; the sizes key the content.
+    for (const auto& r:g_slideRanges)
+        if (r.vao==GLuint(vao) && r.vertices==coord.buf && r.indices==GLuint(ibo) &&
+            r.vertexBytes==vertexBytes && r.elementBytes==elementBytes) {
+            gl::BindBuffer(GL_ARRAY_BUFFER,oldBuffer);
+            return &r;
+        }
+    SlideRange range{GLuint(vao),coord.buf,GLuint(ibo),vertexBytes,elementBytes};
+    std::vector<uint8_t> vertices,indices;
+    if (vertexBytes>0 && vertexBytes<=64*1024*1024 && elementBytes>0 && elementBytes<=64*1024*1024) {
+        vertices.resize(vertexBytes);indices.resize(elementBytes);
+        gl::GetBufferSubData(GL_ARRAY_BUFFER,0,vertexBytes,vertices.data());
+        gl::GetBufferSubData(GL_ELEMENT_ARRAY_BUFFER,0,elementBytes,indices.data());
+    }
+    gl::BindBuffer(GL_ARRAY_BUFFER,oldBuffer);
+    const size_t need=std::max({coord.offset+coord.elemBytes,joints.offset+joints.elemBytes,weights.offset+weights.elemBytes});
+    const size_t count=vertices.size()>=need && coord.stride>0 ? (vertices.size()-need)/size_t(coord.stride)+1 : 0;
+    std::vector<int> found;
+    if (count>0 && count<2000000) {
+        // 32-bit indices are tried first: 16-bit data read as 32-bit gives
+        // out-of-range values, while the reverse would silently look valid.
+        std::vector<uint32_t> index;
+        for (int bytes:{4,2}) {
+            index.assign(indices.size()/bytes,0);
+            bool valid=!index.empty();
+            for (size_t i=0;i<index.size() && valid;++i) {
+                std::memcpy(&index[i],indices.data()+i*bytes,bytes);
+                valid=index[i]<count;
+            }
+            if (valid) break;
+            index.clear();
+        }
+        std::vector<uint32_t> parent(count);
+        for (size_t i=0;i<count;++i) parent[i]=uint32_t(i);
+        auto find=[&](uint32_t a) { while (parent[a]!=a) a=parent[a]=parent[parent[a]]; return a; };
+        auto unite=[&](uint32_t a,uint32_t b) { a=find(a);b=find(b); if (a!=b) parent[std::max(a,b)]=std::min(a,b); };
+        std::vector<float> pos(count*3);
+        std::unordered_map<uint64_t,uint32_t> weld;
+        for (size_t i=0;i<count;++i) {
+            const uint8_t* p=vertices.data()+coord.offset+i*coord.stride;
+            uint32_t bits[3];
+            for (int k=0;k<3;++k) { pos[i*3+k]=Component(p,coord,k);std::memcpy(&bits[k],&pos[i*3+k],4); }
+            const uint64_t key=(uint64_t(bits[0])*0x9E3779B97F4A7C15ull)^(uint64_t(bits[1])*0xC2B2AE3D27D4EB4Full)^bits[2];
+            const auto it=weld.find(key);
+            if (it!=weld.end()) unite(uint32_t(i),it->second); else weld.emplace(key,uint32_t(i));
+        }
+        for (size_t t=0;t+2<index.size();t+=3) { unite(index[t],index[t+1]);unite(index[t+1],index[t+2]); }
+        struct Part { int n=0; bool wrist=true; float lo[3]={1e9f,1e9f,1e9f},hi[3]={-1e9f,-1e9f,-1e9f}; };
+        std::unordered_map<uint32_t,Part> parts;
+        for (size_t i=0;i<count;++i) {
+            auto& part=parts[find(uint32_t(i))];
+            ++part.n;
+            const float j0=Component(vertices.data()+joints.offset+i*joints.stride,joints,0);
+            const float w0=Component(vertices.data()+weights.offset+i*weights.stride,weights,0);
+            part.wrist=part.wrist && std::fabs(j0-10.f)<.5f && w0>.97f;
+            for (int k=0;k<3;++k) { part.lo[k]=std::min(part.lo[k],pos[i*3+k]);part.hi[k]=std::max(part.hi[k],pos[i*3+k]); }
+        }
+        uint32_t forend=UINT32_MAX;int matches=0;
+        for (const auto& kv:parts) {
+            const Part& p=kv.second;
+            if (p.wrist && p.n>=100 && p.n<=200 &&
+                std::fabs(p.lo[1]-140.2f)<1.5f && std::fabs(p.hi[1]-202.0f)<1.5f &&
+                std::fabs(p.lo[2]-12.5f)<1.5f && std::fabs(p.hi[0]-61.8f)<1.5f &&
+                std::fabs(p.lo[0]-44.8f)<1.5f) { forend=kv.first;++matches; }
+        }
+        if (matches==1)
+            for (size_t i=0;i<count;++i) {
+                if (find(uint32_t(i))!=forend) continue;
+                if (!found.empty() && found.back()==int(i)-1) found.back()=int(i);
+                else { found.push_back(int(i));found.push_back(int(i)); }
+            }
+        if (found.size()>32) found.clear(); // more than 16 runs: leave the slide fixed
+        LogF("shotgun slide: vao=%u vertices=%zu indices=%zu forend-runs=%zu%s",unsigned(vao),count,index.size(),
+             found.size()/2,found.empty() ? " (not found; slide stays fixed)" : "");
+    }
+    range.count=int(found.size()/2);
+    for (int i=0;i<32;++i) range.ranges[i]=i<int(found.size()) ? float(found[i]) : (i%2 ? -2.f : -1.f);
+    if (g_slideRanges.size()>=64) g_slideRanges.clear();
+    g_slideRanges.push_back(range);
+    return &g_slideRanges.back();
+}
+
 void BoneSkinAfterValidate(bool jointApplied) {
     // This runs after native validate_draw uploads its masked palette and
     // before drawing. Eye hands use a rigid wrist; tracked shadows retain the
@@ -1068,6 +1175,22 @@ void BoneSkinAfterValidate(bool jointApplied) {
                     gl::Uniform4fv(p.locClearanceJoints,1,mask);
                 }
                 p.clearanceLive=active;
+            }
+            if (p.locSlide==-2) {
+                p.locSlide=gl::GetUniformLocation(program,"uShotgunSlide");
+                p.locSlideRange=gl::GetUniformLocation(program,"uShotgunSlideRange[0]");
+            }
+            if (p.locSlide>=0 && p.locSlideRange>=0) {
+                float offset[4]{};
+                bool active=!shadow && FirstPersonShotgunSlide(offset);
+                if (active) {
+                    const auto* range=MeasureShotgunSlide(program);
+                    active=range && range->count>0;
+                    if (active) { gl::Uniform4fv(p.locSlideRange,8,range->ranges);offset[3]=1; }
+                }
+                if (!active) offset[0]=offset[1]=offset[2]=offset[3]=0;
+                if (active || p.slideLive) gl::Uniform4fv(p.locSlide,1,offset);
+                p.slideLive=active;
             }
             if (p.locHand==-2) {
                 p.locHand=gl::GetUniformLocation(program,"uTrackedHand");

@@ -364,6 +364,9 @@ FirstPersonLandingDip=1
 ; Releasing a trigger cancels held repeats. Long guns keep RT.
 ; Requires first person, HD graphics and positional tracking.
 FirstPersonMotionGuns=1
+; Shotgun: Lara holds the forend with her left hand. After each shot, push the
+; left controller briefly forward to pump before the right trigger fires again.
+FirstPersonShotgunPump=1
 FirstPersonMotionGunGripForwardMetres=0.1778
 FirstPersonMotionGunRaiseMetres=-0.06985
 FirstPersonMotionGunRightMetres=0

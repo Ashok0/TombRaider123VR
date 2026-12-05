@@ -228,6 +228,7 @@ struct Config {
     // into the native weapon animation. Only active in first-person gameplay.
     bool  firstPersonHeadAim = true;
     bool  firstPersonMotionGuns = true; // User-approved HD tracked-hand default.
+    bool  firstPersonShotgunPump = true; // two-handed shotgun: pump with the left hand between shots
     float firstPersonAutoAimDegrees = 45.0f; // per-controller target assist, tracked shots only
     bool  firstPersonMotionGunHotkeys = true;
     motiongun::Calibration firstPersonMotionGunCalibration{};

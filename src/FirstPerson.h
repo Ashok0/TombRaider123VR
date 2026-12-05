@@ -50,6 +50,8 @@ bool FirstPersonShadowPass();
 bool FirstPersonCalibrationKeyReserved(int virtualKey);
 // Corrected, unmasked palette for a tracked hand draw; null outside that scope.
 const float* FirstPersonHandSkin(int& wristJoint);
+// Right-hand shotgun draw: model-space pump-slide offset (xyz). False otherwise.
+bool FirstPersonShotgunSlide(float offset[4]);
 // Full native palette during a masked first-person body draw only.
 // Complete animation palette for jiggle sampling, before arm IK/visibility masking.
 const float* FirstPersonNativeBodySkin();

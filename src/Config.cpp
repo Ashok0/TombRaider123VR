@@ -256,6 +256,8 @@ void LoadConfig(const wchar_t* ini) {
                                                 g_cfg.firstPersonHeadAim, ini);
     g_cfg.firstPersonMotionGuns      = GetBool(L"FirstPersonMotionGuns",
                                                 g_cfg.firstPersonMotionGuns, ini);
+    g_cfg.firstPersonShotgunPump     = GetBool(L"FirstPersonShotgunPump",
+                                                g_cfg.firstPersonShotgunPump, ini);
     g_cfg.firstPersonAutoAimDegrees = GetFloat(L"FirstPersonAutoAimDegrees",
                                                 g_cfg.firstPersonAutoAimDegrees,ini);
     if (!std::isfinite(g_cfg.firstPersonAutoAimDegrees))
