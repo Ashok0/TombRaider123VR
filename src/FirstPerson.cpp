@@ -1610,31 +1610,14 @@ void __cdecl Detour_GetCollisionInfo(RoomCollision* coll,int32_t x,int32_t y,int
     }
 }
 
-locomotion::Vec DragBody(uint8_t* item) {
+// Collision-swept horizontal move of Lara's root, with the roomscale drag
+// rules (walls, ceilings and drops stop it; native collision settles height).
+// Returns the accepted displacement in world units.
+locomotion::Vec SweepBodyRoot(uint8_t* item,locomotion::Vec requested) {
     using namespace locomotion;
-    if (!CanWalk(item) || g_shifted || !Cfg().firstPersonRoomscaleMove ||
-        !Cfg().positionalTracking || !Cfg().firstPersonHeadTranslation) return {};
-    if(*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8) return {};
-    // Consume physical pivot translation even after the headset stops. The
-    // camera keeps the raw eye pose; its rotation about the neck is not a step.
-    Vec pending;
-    BodyTrackingOffset(pending.x,pending.z,true);
-    const float scale = LiveWorldUnitsPerMetre();
-    if (!std::isfinite(scale) || scale <= 1) return {};
-    // Exclude motion already simulated but not yet displayed by interpolation.
-    pending = pending - Rotate(g_dragCurrent - g_dragShown, -g_heading.base);
-    // This consumer is independent of whether full-body IK is enabled.
-    // Keep the existing positional deadzone, speed cap and collision sweep.
-    auto settings=BodyFollowSettings();
-    settings.leanRadius=std::clamp(Cfg().firstPersonRoomscaleDeadzoneMetres,0.f,settings.leanRadius);
-    settings.leanRelease=std::min(settings.leanRelease,settings.leanRadius*.5f);
-    const auto follow=g_roomscaleFollower.Request({pending.x,0,pending.z},Elapsed(g_roomscaleFollowTime),settings);
-    const Vec request{follow.x,follow.z};
-    const Vec requested=Rotate(request,g_heading.base)*scale;
-    // Small sweeps cannot jump across a wall or skip a room boundary. A large
-    // tracking discontinuity is left pending for recenter, never teleported.
+    if (!item || !g_boundDll || !g_boundDll->getCollisionInfo || !g_boundDll->updateLaraRoom) return {};
     const float distance = Length(requested);
-    if (!std::isfinite(distance) || distance < 1 || distance > scale * 2) return {};
+    if (!std::isfinite(distance) || distance < .5f) return {};
     auto& pos = *reinterpret_cast<PHD_3DPOS*>(item + off::item_pos);
     const Vec initial{float(pos.x_pos), float(pos.z_pos)};
     const int count = std::clamp(static_cast<int>(std::ceil(distance / 32)), 1, 128);
@@ -1668,7 +1651,59 @@ locomotion::Vec DragBody(uint8_t* item) {
         reinterpret_cast<Fn_UpdateLaraRoom>(g_boundBase + g_boundDll->updateLaraRoom)(item, -381);
         if (coll.floorSamples[0]>384 || (!acceptedX && !acceptedZ)) break;
     }
-    const Vec actual = Vec{float(pos.x_pos), float(pos.z_pos)} - initial;
+    return Vec{float(pos.x_pos), float(pos.z_pos)} - initial;
+}
+
+// Stick turns pivot Lara's collision root around the stabilized eye. The
+// camera does not orbit (the 2026-11-26 VRIK fix), and the calibrated eye
+// offset turns WITH Lara so it stays in front of her. Previously the offset
+// stayed fixed in the world: after a ~180 degree stick turn the eye sat
+// behind her collision body and she stopped short of walls and crates until
+// a view toggle re-captured it. Fractions carry over so smooth turns never
+// drift; anything a wall blocks is dropped (the view then turns about Lara).
+locomotion::Vec g_turnPivotRemainder{};
+void PivotBodyAroundEye(float oldHeading,float newHeading) {
+    using namespace locomotion;
+    auto* item=g_boundDll && g_boundBase ? *Ptr<uint8_t*>(g_boundDll->laraItem) : nullptr;
+    if (!Cfg().firstPersonMovementStabilization || !g_groundEye.valid || !item || item!=g_headingItem ||
+        !CanWalk(item) || (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8)) { g_turnPivotRemainder={}; return; }
+    const Vec offset{g_groundEye.local.x,g_groundEye.local.z};
+    const Vec request=Rotate(offset,oldHeading)-Rotate(offset,newHeading)+g_turnPivotRemainder;
+    if (Length(request)>1024) { g_turnPivotRemainder={}; return; }
+    const Vec moved=SweepBodyRoot(item,request);
+    // Move the interpolation start too, so the rendered root shifts exactly.
+    auto& prev=*reinterpret_cast<PHD_3DPOS*>(item+off::item_pos_prev);
+    prev.x_pos+=int32_t(std::lround(moved.x));prev.z_pos+=int32_t(std::lround(moved.z));
+    const Vec left=request-moved;
+    g_turnPivotRemainder=Length(left)<1.5f ? left : Vec{};
+}
+
+locomotion::Vec DragBody(uint8_t* item) {
+    using namespace locomotion;
+    if (!CanWalk(item) || g_shifted || !Cfg().firstPersonRoomscaleMove ||
+        !Cfg().positionalTracking || !Cfg().firstPersonHeadTranslation) return {};
+    if(*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8) return {};
+    // Consume physical pivot translation even after the headset stops. The
+    // camera keeps the raw eye pose; its rotation about the neck is not a step.
+    Vec pending;
+    BodyTrackingOffset(pending.x,pending.z,true);
+    const float scale = LiveWorldUnitsPerMetre();
+    if (!std::isfinite(scale) || scale <= 1) return {};
+    // Exclude motion already simulated but not yet displayed by interpolation.
+    pending = pending - Rotate(g_dragCurrent - g_dragShown, -g_heading.base);
+    // This consumer is independent of whether full-body IK is enabled.
+    // Keep the existing positional deadzone, speed cap and collision sweep.
+    auto settings=BodyFollowSettings();
+    settings.leanRadius=std::clamp(Cfg().firstPersonRoomscaleDeadzoneMetres,0.f,settings.leanRadius);
+    settings.leanRelease=std::min(settings.leanRelease,settings.leanRadius*.5f);
+    const auto follow=g_roomscaleFollower.Request({pending.x,0,pending.z},Elapsed(g_roomscaleFollowTime),settings);
+    const Vec request{follow.x,follow.z};
+    const Vec requested=Rotate(request,g_heading.base)*scale;
+    // Small sweeps cannot jump across a wall or skip a room boundary. A large
+    // tracking discontinuity is left pending for recenter, never teleported.
+    const float distance = Length(requested);
+    if (!std::isfinite(distance) || distance < 1 || distance > scale * 2) return {};
+    const Vec actual = SweepBodyRoot(item, requested);
     g_dragCurrent = g_dragCurrent + actual * (1 / scale);
     return actual * (1 / scale);
 }
@@ -4652,6 +4687,30 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
     AdvancePhysicalButton(item,nativeCollision,GetTickCount64());
 }
 
+// Diagnostic for "cannot get close to walls until a view toggle": where the
+// rendered camera eye sits relative to Lara's collision root, in her facing
+// frame (forward/side, game units), plus the stored standing-eye offset.
+void LogEyeRoot(const uint8_t* item,const char* why) {
+    static uint64_t next=0;
+    const uint64_t now=GetTickCount64();
+    const bool toggle=why[0]=='t';
+    if(!item || !g_scenePoseValid || (!toggle && (now<next || !Cfg().firstPersonDriftLog || !(CanWalk(item))))) return;
+    next=now+1000;
+    const auto& root=*reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos);
+    const float yaw=locomotion::Radians(root.y_rot);
+    float vx=0,vz=0;VR().FirstPersonViewOffset(vx,vz);
+    const auto view=locomotion::Rotate(locomotion::Vec{vx,vz},g_heading.base)*LiveWorldUnitsPerMetre();
+    const float sx=float(g_scenePose.x_pos-root.x_pos),sz=float(g_scenePose.z_pos-root.z_pos);
+    const float dx=sx+view.x,dz=sz+view.z;
+    LogF("eye-root %s: forward=%.0f side=%.0f scene-forward=%.0f view=(%.3f,%.3f)m local=(%.0f,%.0f,%.0f) eye=%d "
+         "base=%.1f lara=%.1f follower=%.1f state=%d",
+         why,dx*std::sin(yaw)+dz*std::cos(yaw),dx*std::cos(yaw)-dz*std::sin(yaw),sx*std::sin(yaw)+sz*std::cos(yaw),
+         vx,vz,g_groundEye.local.x,g_groundEye.local.y,g_groundEye.local.z,int(g_groundEye.valid),
+         g_heading.base*57.2958f,yaw*57.2958f,g_bodyFollower.valid ? g_bodyFollower.TrackingYaw()*57.2958f : -999.f,
+         int(*reinterpret_cast<const int16_t*>(item+off::item_anim_state)));
+}
+
+void PivotBodyAroundEye(float oldHeading,float newHeading);
 void UpdateLocomotion(PHD_3DPOS& pose) {
     using namespace locomotion;
     g_bodyVisualOffset={};
@@ -4712,8 +4771,7 @@ void UpdateLocomotion(PHD_3DPOS& pose) {
     if (turn != 0) {
         const float oldHeading=g_heading.base;
         g_heading.Turn(turn);
-        if(Cfg().firstPersonMovementStabilization)
-            g_groundEye.Resume(true,oldHeading,g_heading.base,0);
+        PivotBodyAroundEye(oldHeading,g_heading.base);
         VR().PivotHeadFloorOffset(turn);
     }
     const bool crouch=CanUseCrouchCamera(item);
@@ -4767,6 +4825,7 @@ void UpdateLocomotion(PHD_3DPOS& pose) {
         pose.y_pos=Lerp(prev.y_pos,pos.y_pos,frac)+int32_t(std::lround(g_groundEye.local.y));
         if(!g_heightCrouch.active && !crouch) g_physicalCrouchCamera=false;
     }
+    if (g_active) LogEyeRoot(item,"walk");
     // Soft-landing dip. Keep it through an immediate re-jump so the view
     // never snaps; anything else (ledge, water, hard landing) cancels it.
     if (Cfg().firstPersonMovementStabilization && LaraWaterStatus()==0 &&
@@ -5738,6 +5797,7 @@ bool FirstPersonPhysicalDuck(bool allowed,bool stand) {
 }
 
 void FirstPersonToggle() {
+    if (g_active && g_boundDll && g_boundBase) LogEyeRoot(*Ptr<uint8_t*>(g_boundDll->laraItem),"toggle");
     ResetPhysicalFlareThrow();
     ResetPhysicalHolsters();
     ResetBodyFollower();
