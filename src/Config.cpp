@@ -206,6 +206,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.enhancedEffects     = GetBool (L"EnhancedEffects",    g_cfg.enhancedEffects,    ini);
     g_cfg.bulletHoles         = GetBool (L"BulletHoles",        g_cfg.bulletHoles,        ini);
     g_cfg.bulletHoleLimit     = std::clamp(GetInt(L"BulletHoleLimit",g_cfg.bulletHoleLimit,ini),1,256);
+    g_cfg.headRelativeAudio   = GetBool (L"HeadRelativeAudio",  g_cfg.headRelativeAudio,  ini);
 
     // Mode=mono | stereo
     {

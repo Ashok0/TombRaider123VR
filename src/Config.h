@@ -17,6 +17,7 @@ struct Config {
     bool  enhancedEffects  = true; // Stock-texture fire, glow, particle and bubble enhancement.
     bool  bulletHoles      = true; // Decals where Lara's shots hit room geometry.
     int   bulletHoleLimit  = 64;   // 1..256, oldest replaced first
+    bool  headRelativeAudio = true; // Pan and attenuate sounds from the headset, not the game camera.
 
     // Mono head-tracking bring-up mode.
     //

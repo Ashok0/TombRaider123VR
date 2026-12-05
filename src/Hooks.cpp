@@ -105,6 +105,7 @@
 #include "Sky.h"
 #include "FirstPerson.h"
 #include "BulletDecals.h"
+#include "HeadAudio.h"
 #include "VRSystem.h"
 
 #include <cstring>
@@ -1599,6 +1600,7 @@ void __cdecl Detour_ogl_present() {
 
     // World decals go in before the eye halves are marked and submitted.
     BulletDecalsPresent(FmvActive());
+    HeadAudioUpdate();
 
     if (Cfg().eyeMarkers) Stereo().MarkEyes();
 
@@ -1692,6 +1694,7 @@ void RemoveHooks() {
     BoneSkinShutdown();
     EnhancedEffectsShutdown();
     BulletDecalsShutdown();
+    HeadAudioShutdown();
     GamepadShutdown();
     FirstPersonShutdown();
     SkyShutdown();

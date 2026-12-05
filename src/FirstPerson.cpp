@@ -37,6 +37,8 @@
 #include "JumpArmIK.h"
 #include "JumpBodyBlend.h"
 #include "BulletDecals.h"
+#include "SceneCamera.h"
+#include "HeadAudio.h"
 
 #include <windows.h>
 #include <intrin.h>
@@ -3815,7 +3817,7 @@ int32_t FireWeaponForCaller(uint64_t caller,int32_t weapon,void* target,void* ex
     const int32_t result=original(weapon,target,extra,aim);
     g_firingHand=prior;
     // Native miss is -1, hit is 1, and no ammunition is 0.
-    if (result) RecordGunShotHaptic(hand);
+    if (result) { RecordGunShotHaptic(hand); HeadAudioShot(gun.muzzle.x,gun.muzzle.y,gun.muzzle.z); }
     // A shotgun volley that actually fired must be pumped before the next.
     if (result && weapon==4) { g_shotgunPump.Fired();g_shotgunLastShot=TurnTime(); }
     if (trace) {
@@ -3905,6 +3907,7 @@ void RetargetProjectile(int16_t index,int weapon,int object,const GunPose& gun) 
     if (*reinterpret_cast<int16_t*>(missile+off::item_object_number)!=object)
         return;
     RecordGunShotHaptic(1); // The native weapon really allocated its projectile.
+    HeadAudioShot(gun.muzzle.x,gun.muzzle.y,gun.muzzle.z);
     int16_t room=*reinterpret_cast<int16_t*>(missile+off::item_room_number);
     const int16_t oldRoom=room;
     using Fn_GetFloor=void* (__cdecl*)(int32_t,int32_t,int32_t,int16_t*);
@@ -5372,7 +5375,7 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
     }
     g_hGenerateW2V.Original<Fn_GenerateW2V>()(pose);
     if (pose && IsSceneCall(caller) && g_boundDll->w2vMatrix)
-        BulletDecalSceneCamera(Ptr<int32_t>(g_boundDll->w2vMatrix));
+        SceneCameraCapture(Ptr<int32_t>(g_boundDll->w2vMatrix));
 }
 
 bool Install(const GameDllLayout& d, uint64_t base) {

@@ -29,7 +29,8 @@ bool testFlareReady=false;
 bool CollectionFlareReady() { return testFlareReady; }
 bool VRSystem::LevelHeadPose(vr::HmdMatrix34_t&) const { return false; }
 void BulletDecalShotSource(int32_t,int32_t,int32_t) {}
-void BulletDecalSceneCamera(const int32_t*) {}
+void SceneCameraCapture(const int32_t*) {}
+void HeadAudioShot(float,float,float) {}
 Affine VRSystem::AnchoredEyeView(Eye,const vr::HmdMatrix34_t&) const { return Affine::Identity(); }
 // Fixtures predate the 10 cm / 80% shipped body fit; keep their original fit.
 inline Config LegacyFitConfig() { Config c; c.firstPersonBodyForwardCm=0; c.firstPersonArmLengthPercent=100; return c; }

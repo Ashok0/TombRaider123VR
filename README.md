@@ -212,6 +212,12 @@ These changes apply to TR1, TR2 and TR3 in first person unless stated otherwise.
 Automated suites pass with no new failures; headset confirmation of the pump,
 stick-turn wall approach and ledge rumble is still pending.
 
+**Head-relative sound.** Sound panning now follows the headset. Turning your head keeps each sound
+where it is in the world, and in first person sounds are heard from Lara's head rather than from
+where the third-person camera would be. Gunshots come from the controller that fired;
+Lara's other sounds (footsteps, voice, reloads) are centred on your head. It is still the game's left/right stereo pan, so there are no
+above/below or front/back cues. `HeadRelativeAudio=0` restores native panning.
+
 **Bullet holes.** Shots that hit walls, floors or ceilings in TR1, TR2 and TR3 now leave a
 dark, chipped bullet hole, in first or third person. Each hole is painted onto the
 surface the game actually draws, using the scene depth, so it lies flat on brick and
@@ -424,6 +430,7 @@ about every decorative reflective surface.
 | `FirstPersonShotgunPump` | `1` | Two-handed shotgun: pump with the left controller before each shot. |
 | `BulletHoles` | `1` | Bullet holes where Lara's shots hit walls, floors and ceilings, in first or third person. |
 | `BulletHoleLimit` | `64` | How many bullet holes stay (1-256); the oldest goes first. |
+| `HeadRelativeAudio` | `1` | Sounds pan and fade from the headset's position and facing instead of the game camera. |
 
 Defaults apply to new INIs and missing keys; existing explicit values remain in
 effect. Object interactions, flare gesture, wrist caps and Classic body

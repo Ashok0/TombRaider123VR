@@ -10,6 +10,7 @@
 #include "InlineHook.h"
 #include "Log.h"
 #include "FirstPerson.h"
+#include "SceneCamera.h"
 #include <intrin.h>
 #include <cstring>
 
@@ -24,11 +25,9 @@
 // angle, size). Those functions have other callers (enemy shots, darts, items),
 // so only the call that returns into GetTargetOnLOS's wall branch counts.
 //
-// THE CAMERA. world -> view is N * R * (p - c) with R the w2v_matrix rotation
-// scaled by 1/16384, c its translation slots and N = diag(1,1,-1), exactly as
-// PortalCull builds its frustum. phd_GenerateW2V's later callers (muzzle flash,
-// shadows) overwrite w2v_matrix, so FirstPerson's scene-call hook hands us a
-// copy taken right after the scene camera was built.
+// THE CAMERA. SceneCamera.h: the scene's w2v_matrix as captured right after
+// phd_GenerateW2V built it, since later callers (muzzle flash, shadows)
+// overwrite the global during the frame.
 
 namespace tr {
 namespace bulletdecals {
@@ -58,7 +57,6 @@ constexpr uint8_t kCeilingPrologue3[]={0x40,0x53,0x55,0x56,0x57,0x41,0x54,0x41,0
 constexpr int kCapacity=256;
 constexpr int16_t kNoHeight=-32512;
 constexpr uint32_t kItemPos=88;   // ITEM_INFO::pos (PHD_3DPOS), x/y/z int32
-constexpr float kW2VScale=1.f/16384.f;
 
 struct GameVector { int32_t x,y,z;int16_t room,box; };
 struct Pending { Vec3 pulled,source;int16_t room; };
@@ -70,7 +68,6 @@ uint64_t g_base=0,g_failedBase=0;
 uint64_t g_roomArray=0;
 Pending g_pending[24];int g_pendingCount=0;
 Vec3 g_source{};uint64_t g_sourceTick=0;bool g_sourceValid=false;
-int32_t g_sceneW2V[12]{};bool g_sceneW2VValid=false;
 DecalRing<kCapacity> g_decals;
 uint32_t g_seed=1;int g_validateCursor=0;
 bool g_loggedFirst=false,g_loggedDraw=false;
@@ -114,7 +111,7 @@ bool Solid(Vec3 p,int16_t room,int16_t* outRoom=nullptr) {
 
 void Unbind() {
     g_hook.Remove();g_build=nullptr;g_dll=nullptr;g_base=0;
-    g_pendingCount=0;g_decals.Clear();g_sourceValid=false;g_sceneW2VValid=false;
+    g_pendingCount=0;g_decals.Clear();g_sourceValid=false;
 }
 
 bool BindHook() {
@@ -323,18 +320,6 @@ Vec3 ToViewDir(const Affine& view,Vec3 p) {
             view.r[1][0]*p.x+view.r[1][1]*p.y+view.r[1][2]*p.z,
             view.r[2][0]*p.x+view.r[2][1]*p.y+view.r[2][2]*p.z};
 }
-// world -> game view from a w2v_matrix: N * R * (p - c), see the top of file.
-bool SceneView(const int32_t* w,Affine& out) {
-    if(!w[0] && !w[5] && !w[10]) return false;
-    const float sign[3]={1.f,1.f,-1.f};
-    const float c[3]={float(w[3]),float(w[7]),float(w[11])};
-    for(int i=0;i<3;++i) {
-        float t=0;
-        for(int j=0;j<3;++j) { out.r[i][j]=sign[i]*float(w[4*i+j])*kW2VScale;t-=out.r[i][j]*c[j]; }
-        out.r[i][3]=t;
-    }
-    return true;
-}
 bool Invert(const float m[16],float out[16]) {
     float inv[16];
     inv[0]=m[5]*m[10]*m[15]-m[5]*m[11]*m[14]-m[9]*m[6]*m[15]+m[9]*m[7]*m[14]+m[13]*m[6]*m[11]-m[13]*m[7]*m[10];
@@ -407,7 +392,8 @@ int BackFaces(Vec3 c,Vec3 u,Vec3 v,Vec3 n,const Vertex& tmpl,Vertex* out) {
 void Draw() {
     if(!g_decals.count) return;
     Affine world{};
-    if(!SceneView(g_sceneW2VValid ? g_sceneW2V : reinterpret_cast<const int32_t*>(g_base+g_dll->w2vMatrix),world)) return;
+    if(!SceneCameraView(world) &&
+       !SceneViewFromW2V(reinterpret_cast<const int32_t*>(g_base+g_dll->w2vMatrix),world)) return;
     const State saved;
     if(!Create()) return;
     float zn=16,zf=32768;ExtractNearFar(Proj()[1],zn,zf);
@@ -465,12 +451,6 @@ void Draw() {
 void BulletDecalShotSource(int32_t x,int32_t y,int32_t z) {
     bulletdecals::g_source={float(x),float(y),float(z)};
     bulletdecals::g_sourceTick=GetTickCount64();bulletdecals::g_sourceValid=true;
-}
-
-void BulletDecalSceneCamera(const int32_t* w2v) {
-    if(!w2v) return;
-    std::memcpy(bulletdecals::g_sceneW2V,w2v,sizeof(bulletdecals::g_sceneW2V));
-    bulletdecals::g_sceneW2VValid=true;
 }
 
 void BulletDecalsPresent(bool videoOnScreen) {

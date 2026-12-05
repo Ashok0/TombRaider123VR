@@ -41,6 +41,9 @@ EnhancedEffects=1
 ; person. BulletHoleLimit (1-256) caps how many stay; the oldest goes first.
 BulletHoles=1
 BulletHoleLimit=64
+; Sounds pan with your head: left/right and distance come from where the
+; headset is and which way it faces, not the game camera. 0 = native panning.
+HeadRelativeAudio=1
 
 ; Mode = mono | stereo
 ;
