@@ -188,6 +188,7 @@ struct Config {
     float firstPersonTurnDeadzone = 0.25f;
     bool  firstPersonMovementStabilization = true;
     float firstPersonMountSmoothingSeconds = .16f;
+    float firstPersonLandingDip = 1.0f;
     bool  firstPersonDriftLog = true;
 
     // Rotate the movement stick into the direction the player is looking, so

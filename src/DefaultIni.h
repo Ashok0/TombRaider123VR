@@ -353,6 +353,9 @@ FirstPersonMovementStabilization=1
 ; Only the animation offset is blended; head tracking and movement stay live.
 ; 0 disables; positive values are limited to 0.03..0.40 seconds.
 FirstPersonMountSmoothingSeconds=0.16
+; Camera and body dip on a soft first-person landing, scaled by impact speed.
+; 1 is the default depth, 0 disables, up to 3 for a heavier landing.
+FirstPersonLandingDip=1
 
 ; HD motion guns are enabled by default. Each controller places its hand; shots
 ; use that controller's barrel. In first person, press LT to equip when

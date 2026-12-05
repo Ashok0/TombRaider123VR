@@ -305,6 +305,8 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.firstPersonDriftLog = GetBool(L"FirstPersonDriftLog", g_cfg.firstPersonDriftLog, ini);
     g_cfg.firstPersonMountSmoothingSeconds = GetFloat(L"FirstPersonMountSmoothingSeconds",
         g_cfg.firstPersonMountSmoothingSeconds,ini);
+    g_cfg.firstPersonLandingDip = std::clamp(GetFloat(L"FirstPersonLandingDip",
+        g_cfg.firstPersonLandingDip,ini),0.f,3.f);
     g_cfg.firstPersonRoomscaleMove   = GetBool (L"FirstPersonRoomscaleMove",
                                                 g_cfg.firstPersonRoomscaleMove, ini);
     g_cfg.firstPersonRoomscaleDeadzoneMetres = GetFloat(L"FirstPersonRoomscaleDeadzoneMetres",

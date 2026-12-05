@@ -31,6 +31,7 @@
 #include "LedgePullGesture.h"
 #include "LedgeCatchHaptics.h"
 #include "JumpLanding.h"
+#include "LandingDip.h"
 #include "JumpArmIK.h"
 #include "JumpBodyBlend.h"
 
@@ -459,6 +460,7 @@ int g_groundGaitObject=-1;
 bool g_bodyLanding=false;
 firstperson::BodyVisibilityRecovery g_bodyVisibility;
 firstperson::JumpLanding g_jumpLanding;
+firstperson::LandingDip g_landingDip;
 firstperson::GroundGaitReference g_jumpBodyReference;
 firstperson::JumpBodyBlend g_jumpBodyBlend;
 int g_jumpBodyObject=-1;
@@ -495,7 +497,7 @@ void ResetBodyFollower(bool preserveFit=false) {
     g_torsoPose.Reset();
     g_groundGait.Reset();g_groundGaitObject=-1;
     g_bodyLanding=false;g_bodyVisibility={};
-    g_jumpBodyBlend.Reset();g_jumpLanding.Reset();g_jumpBodyReference.Reset();g_jumpBodyObject=-1;
+    g_jumpBodyBlend.Reset();g_jumpLanding.Reset();g_landingDip.Reset();g_jumpBodyReference.Reset();g_jumpBodyObject=-1;
     g_bodyWristSeamMask=0;
     g_pistolAnimation.Reset();
     g_heightCrouch={};g_physicalCrouchCamera=false;
@@ -2511,7 +2513,7 @@ float VisualBodyPostureDrop(uint8_t* item) {
     const float stanceDrop=Cfg().firstPersonMovementStabilization && g_groundEye.valid &&
         g_stanceEye.valid && !g_physicalCrouchCamera ?
         std::max(0.f,g_stanceEye.height-g_groundEye.local.y)/LiveWorldUnitsPerMetre() : 0.f;
-    const float drop=VR().FirstPersonPostureDrop()+stanceDrop;
+    const float drop=VR().FirstPersonPostureDrop()+stanceDrop+g_landingDip.Metres(TurnTime());
 
     // Native fall landings retain the physical posture input used before the
     // planted-glance compensation; the camera and full-body solver dip together.
@@ -4509,6 +4511,7 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
     ObserveJumpLanding(item);
     if (g_groundMoveAction) PrepareGroundDirection(item,g_groundMoveAction);
     const bool airborneBefore=item && (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8u);
+    const int fallBefore=airborneBefore ? *reinterpret_cast<const int16_t*>(item+36) : 0;
     {
         // Keep posture ownership through crawl -> duck -> stand, including
         // native transition frames that cannot accept crawl steering.
@@ -4528,6 +4531,12 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
     AdvancePhysicalSwitch(item,nativeCollision,GetTickCount64());
     ObserveJumpLanding(item);
     FinishFirstPersonLanding(item,airborneBefore);
+    // Soft landings keep the stabilized eye (hard ones play the native
+    // crouch-and-rise via UseLandingCamera); give them a short weighted dip.
+    if(airborneBefore && item && g_active && item==g_headingItem && Cfg().firstPersonMovementStabilization &&
+       !(*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8u) && LaraWaterStatus()==0 &&
+       CanWalk(item) && !UseLandingCamera(item))
+        g_landingDip.Trigger(TurnTime(),fallBefore,Cfg().firstPersonLandingDip);
     g_groundMoveAction = 0;
     g_crouchDrive=false;
     g_stabilizeRoot = g_hardStopRoot = false;
@@ -4649,6 +4658,13 @@ void UpdateLocomotion(PHD_3DPOS& pose) {
         pose.y_pos=Lerp(prev.y_pos,pos.y_pos,frac)+int32_t(std::lround(g_groundEye.local.y));
         if(!g_heightCrouch.active && !crouch) g_physicalCrouchCamera=false;
     }
+    // Soft-landing dip. Keep it through an immediate re-jump so the view
+    // never snaps; anything else (ledge, water, hard landing) cancels it.
+    if (Cfg().firstPersonMovementStabilization && LaraWaterStatus()==0 &&
+        ((CanWalk(item) && !UseLandingCamera(item)) || crouch ||
+         state==3 || state==9 || (state>=25 && state<=28)))
+        pose.y_pos+=int32_t(std::lround(g_landingDip.Metres(TurnTime())*LiveWorldUnitsPerMetre()));
+    else g_landingDip.Reset();
     if (state != g_lastClimbCameraState &&
         (IsLedgeMountState(state,BoundGame()) || IsLedgeMountState(g_lastClimbCameraState,BoundGame()))) {
         LogF("firstperson: pull-up state=%d anim=%d rootY=%d nativeEyeY=%d "
