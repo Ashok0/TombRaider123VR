@@ -206,13 +206,62 @@ Native stereoscopic 3D with 6DOF head tracking for *Tomb Raider I-III Remastered
 
 ## Recent updates
 
+### December updates (2026-12-04 to 2026-12-05)
+
+These changes apply to TR1, TR2 and TR3 in first person unless stated otherwise.
+Automated suites pass with no new failures; headset confirmation of the pump,
+stick-turn wall approach and ledge rumble is still pending.
+
+**Running auto-jump distance.** Holding Jump during a running jump now keeps
+the native run-up and takes off on the last supported stride before the drop.
+The earlier assist could leave the ground several strides early and fall short
+of maximum-distance gaps. Stationary jumps still skip the preparatory crouch.
+
+**Landing dip.** Soft first-person landings dip the camera and visible body and
+then rise back with Lara, scaled by impact speed (up to 14 cm at the default
+depth, about 0.4 s in
+total). `FirstPersonLandingDip=1` is the default depth; `0` disables it and values
+up to `3` give a heavier landing. Hard falls keep their native animation.
+
+**Two-handed shotgun pump.** The shotgun in all three games now pumps like the native third-person animation. The left hand mesh holds the
+shotgun's forend whenever the shotgun is drawn; there is no one-handed mode.
+After each shot the right trigger does nothing until you pump: make a brief,
+deliberate forward push with the left controller (about 3.5 cm along the barrel
+within 0.2 s; holding still or rotating the right wrist does not count). The
+forend visibly slides back and forward, a short rumble confirms the rack, and
+the next trigger pull fires. The first shot after drawing is already chambered.
+`FirstPersonShotgunPump=1` is the default; `0` restores native firing.
+
+**Walking up to walls and crates after stick turns.** After a large right-stick
+turn, the stick could stop Lara well short of walls, crates and switches until a
+first/third-person toggle, although roomscale walking still reached them. The
+calibrated eye offset stayed fixed in the world during stick turns, so after
+about 180 degrees it sat behind her collision body. Stick turns now turn that
+offset with Lara and pivot her collision root around the eye through a normal
+collision-swept move, so the view still does not orbit. Report any return of
+the older crate-clipping problem. With `FirstPersonDriftLog=1`, the log records
+`eye-root` lines (eye position relative to Lara's root) once a second while
+walking and at each view toggle.
+
+**Mid-air ledge catch rumble.** Catching a ledge in mid-air now gives **both
+controllers a 300 ms full-strength rumble**, in first or third person. Any catch
+after at least two airborne ticks qualifies, including short hops, up-jumps and
+falls; the earlier minimum jump distance is gone. Hanging, shimmying, pulling up,
+landings, ladders, monkey bars, water, death, scripted cameras, level changes,
+recentering and teleports never rumble. This supersedes the [October 9 ledge catch rumble](#ledge-catch-impact-rumble-2026-10-09).
+
+**Default body fit.** A missing INI, or an INI without these keys, now uses
+`FirstPersonBodyForwardCm=10` (Body Position 10 cm forward) and
+`FirstPersonArmLengthPercent=80` (Arm Length 80%). Existing INI values remain in
+effect.
+
 ### Connected arms and hanging visibility (2026-11-04)
 
 Tracked arms keep their shoulder sockets attached while following full controller
 reach. **VR Options > Arm Length** adjusts the arm fit from 80% to 120%, in 1%
-steps; Select restores 100%. It applies immediately and is independent of body
-height. This is a manual fit, not an automatic measurement of your real arms.
-Start at 100%; increase it slightly if ordinary extended poses feel too short.
+steps. It applies immediately and is independent of body height. This is a
+manual fit, not an automatic measurement of your real arms. The default is 80%
+(since 2026-12-05); increase it if ordinary extended poses feel too short.
 
 Hands follow the controllers exactly through ordinary reach and a small extra
 allowance. Near full extension, the upper arm and forearm lengthen gradually,
@@ -362,6 +411,10 @@ about every decorative reflective surface.
 | `ValveIndexControllers` | `0` | Legacy Touch-style input; `1` selects the Index-oriented action path after restart. |
 | `ValveIndexGripPress` / `ValveIndexGripRelease` | `0.55` / `0.35` | Squeeze thresholds in Index mode. |
 | `VRBrighterColors` | `0` | Dark presentation; `1` selects Brighter. Also available in VR Options. |
+| `FirstPersonBodyForwardCm` | `10` | Body Position, 0-20 cm. Also in VR Options. |
+| `FirstPersonArmLengthPercent` | `80` | Arm Length, 80-120%. Also in VR Options. |
+| `FirstPersonLandingDip` | `1` | Soft-landing camera/body dip depth; `0` disables, up to `3`. |
+| `FirstPersonShotgunPump` | `1` | Two-handed shotgun: pump with the left controller before each shot. |
 
 Defaults apply to new INIs and missing keys; existing explicit values remain in
 effect. Object interactions, flare gesture, wrist caps and Classic body
@@ -901,6 +954,9 @@ Automated crouch, camera, input, IK and shadow regressions pass. Headset
 confirmation of the crouching feel and clearance remains pending.
 
 ### Ledge catch impact rumble (2026-10-09)
+
+> **Superseded 2026-12-05:** any mid-air catch after two airborne ticks now
+> gives a 300 ms rumble; see [December updates](#december-updates-2026-12-04-to-2026-12-05).
 
 Catching a ledge after a substantial jump or fall now gives **both motion
 controllers a brief 120 ms maximum-strength rumble** in TR1, TR2 and TR3, in
@@ -3758,9 +3814,9 @@ In-headset confirmation remains necessary.
 
 Tracked arms keep their shoulder sockets attached while following full controller
 reach. **VR Options > Arm Length** adjusts the arm fit from 80% to 120%, in 1%
-steps; Select restores 100%. It applies immediately and is independent of body
-height. This is a manual fit, not an automatic measurement of your real arms.
-Start at 100%; increase it slightly if ordinary extended poses feel too short.
+steps. It applies immediately and is independent of body height. This is a
+manual fit, not an automatic measurement of your real arms. The default is 80%
+(since 2026-12-05); increase it if ordinary extended poses feel too short.
 
 Hands follow the controllers exactly through ordinary reach and a small extra
 allowance. Near full extension, the upper arm and forearm lengthen gradually,
