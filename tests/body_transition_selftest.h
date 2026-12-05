@@ -1008,7 +1008,7 @@ void TestStandingCalibration() {
         g_autoBodyCalibration.pending=false;render();
         Check(g_bodySize.valid && std::fabs(g_groundTorso.chestOffset.y-oldChestOffset*g_bodySize.factor)<.1f,
               "late automatic scaling refreshes torso reference at new size");
-        for(float cm:{0.f,11.f,20.f}) {
+        for(float cm:{-20.f,-11.f,0.f,11.f,20.f}) {
         testConfig.firstPersonBodyForwardCm=cm;testViewRise=0;g_torsoClearance.Reset();ResetControllerBodyAnchor();
         const auto neutral=render();float largest=0;
         for(float drop:{.05f,.08f,.09f}) for(int frame=0;frame<40;++frame) {

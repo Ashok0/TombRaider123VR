@@ -130,9 +130,16 @@ int main() {
         setHeading(-2.f,projected);Near(vr.HeadYawRadians(),.7,"vertical gaze holds torso heading with hysteresis");
     }
     setHeading(-.8f,.46f);Near(vr.HeadYawRadians(),-.8,"looking up releases vertical heading hold");
+    // Raw headset orientation pitched down by `pitch` radians (OpenVR: +Z back).
+    const auto setPitch=[&](float pitch) {
+        const float c=std::cos(pitch),s=std::sin(pitch);
+        for(int r=0;r<3;++r) for(int k=0;k<3;++k) vr.m_rawHeadPose.m[r][k]=r==k ? 1.f : 0.f;
+        vr.m_rawHeadPose.m[1][1]=c;vr.m_rawHeadPose.m[1][2]=s;
+        vr.m_rawHeadPose.m[2][1]=-s;vr.m_rawHeadPose.m[2][2]=c;
+    };
     for(auto type:{vr::VREvent_SeatedZeroPoseReset,vr::VREvent_StandingZeroPoseReset}) {
-        vr.m_headPosRaw[1]=1.7f;vr.RecenterHead();
-        vr.m_headPosRaw[1]-=.2f; // Inspecting the body is not a new standing height.
+        setPitch(0);vr.m_headPosRaw[1]=1.7f;vr.RecenterHead();
+        vr.m_headPosRaw[1]-=.2f; // Sat down or stood differently: the press is a new calibration.
         setHeading(.6f,1);vr.HeadYawRadians();
         vr::VREvent_t event{};event.eventType=type;vr.HandleRuntimeEvent(event);
         vr.HandleRuntimeEvent(event); // Coalesced reset notifications.
@@ -143,23 +150,36 @@ int main() {
         vr.m_controllerPoseValid[0]=true;vr.m_controllerPose[0].m[1][3]=.93f;
         vr.ApplyRuntimeRecenter();
         Near(testOriginYaw,1,"origin reset compensates changed tracking yaw");
-        Near(vr.HeadVerticalOffset(),-.2,"System reset preserves the existing physical head dip");
+        Near(vr.HeadVerticalOffset(),0,"System button calibrates Lara's standing height at the current head");
+        Near(vr.m_neutralEyeNeckY,VRSystem::kLevelEyeNeckY,"calibration uses the level-gaze neck reference");
         float right,down,forward;vr.FirstPersonControllerOffset(0,right,down,forward);
-        Near(down,.5,"controller retains the same standing neutral as headset");
+        Near(down,.3,"controller shares the new standing neutral with the headset");
         const int count=testOriginChanges;vr.ApplyRuntimeRecenter();
         Near(testOriginChanges,count,"runtime reset applies once");
-        const float savedNeck=vr.m_neutralEyeNeckY;
+        // Pressing it while looking down calibrates the level-gaze height,
+        // not a shorter Lara: no crouch right after the press, and looking
+        // up again lands exactly on the calibrated height.
+        for(float pitch:{.4f,.9f}) {
+            vr.HandleRuntimeEvent(event);vr.HandleRuntimeEvent(event);
+            setPitch(pitch);vr.m_headPosRaw[1]=1.5f;
+            vr.ApplyRuntimeRecenter();
+            const float arc=VRSystem::kLevelEyeNeckY-(.08f*std::cos(pitch)-.12f*std::sin(pitch));
+            Near(vr.HeadVerticalOffset(),-arc,"looking-down press keeps the natural eye dip below standing");
+            Near(vr.FirstPersonPostureDrop(),0,"no crouch right after a looking-down press");
+            setPitch(0);vr.m_headPosRaw[1]=1.5f+arc;
+            Near(vr.HeadVerticalOffset(),0,"looking up again lands on the calibrated standing height");
+        }
         for(int cycle=0;cycle<8;++cycle) {
             vr.HandleRuntimeEvent(event);vr.HandleRuntimeEvent(event);
             vr.m_headPosRaw[1]=.8f+.07f*cycle;
             vr.m_controllerPose[0].m[1][3]=vr.m_headPosRaw[1]-.3f;
             vr.ApplyRuntimeRecenter();
-            Near(vr.HeadVerticalOffset(),-.2,"successive system resets preserve height without accumulating drift");
-            Near(vr.m_neutralEyeNeckY,savedNeck,"successive resets preserve the calibrated neck arc");
+            Near(vr.HeadVerticalOffset(),0,"every press recalibrates at the current head without drift");
+            Near(vr.m_neutralEyeNeckY,VRSystem::kLevelEyeNeckY,"successive presses keep the level neck reference");
             vr.FirstPersonControllerOffset(0,right,down,forward);
-            Near(down,.5,"successive resets keep controller and head height in the same frame");
+            Near(down,.3,"successive presses keep controller and head height in the same frame");
         }
-
+        setPitch(0);
     }
     vr::VREvent_t dashboard{};dashboard.eventType=vr::VREvent_DashboardActivated;
     vr.HandleRuntimeEvent(dashboard);Near(vr.m_runtimeRecenterPending,false,"dashboard alone does not recalibrate height");
@@ -178,7 +198,11 @@ int main() {
         }
         vr.RecenterView();
         Near(vr.HeadYawRadians(),0,"view toggle resets artificial tracking yaw");
-        Near(vr.HeadVerticalOffset(),0,"view toggle captures current standing height");
+        // Standing height is levelled: right after a pitched toggle the eye
+        // sits at its natural dip (or rise) for that pitch, and is exactly
+        // at standing height again once the gaze levels.
+        Near(vr.HeadVerticalOffset(),(.08*cp+.12*sp)-VRSystem::kLevelEyeNeckY,
+             "view toggle captures the level-gaze standing height");
         Near(vr.m_rawHeadPose.m[1][1],cp,"yaw reset retains actual headset pitch");
         for(int hand=0;hand<2;++hand) {
             const auto after=Mul(InvertRigid(FromHmd(vr.m_rawHeadPose)),FromHmd(vr.m_controllerPose[hand]));
@@ -209,7 +233,11 @@ int main() {
             vr.RefreshHeadTranslation();
         };
         poseAt(neutralPitch,0);vr.RecenterHead();
-        Near(vr.FirstPersonPostureDrop(),0,"posture neutral captured on recenter");
+        // Levelled capture: no crouch whatever the pitch; looking up at the
+        // moment of capture shows as the eyes' rise above standing (negative).
+        const double neutralEye=.08*std::cos(neutralPitch)+.12*std::sin(neutralPitch);
+        Near(vr.FirstPersonPostureDrop(),std::min(0.,VRSystem::kLevelEyeNeckY-neutralEye),"posture neutral captured on recenter");
+        Near(vr.m_headNeutral[1],1.62+VRSystem::kLevelEyeNeckY,"recenter at any pitch stores the level-gaze standing eye height");
         for(float pitch:{-1.5f,-1.2f,-.8f,-.4f}) for(float crouch:{0.f,.15f,.3f}) {
             poseAt(pitch,crouch);
             Near(vr.FirstPersonPostureDrop(),crouch,"neck rotation is removed from body crouch estimate");

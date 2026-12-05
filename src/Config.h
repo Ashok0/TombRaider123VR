@@ -221,7 +221,7 @@ struct Config {
     float firstPersonBodyHandYawWeight = .15f;
     float firstPersonArmLengthPercent = 80; // Manual arm fit, independent of body height (80..120).
     float firstPersonBodyScale = 0;
-    float firstPersonBodyForwardCm = 10; // Cosmetic forward displacement; zero preserves the original fit.
+    float firstPersonBodyForwardCm = 0; // Cosmetic body displacement, -20 (back) to 20 (forward) cm; zero is the original fit.
     bool firstPersonPhysicalCrouch = true; // TR3 only; opt out in INI.
     // Base eye clearance always applies; this optionally clamps physical leaning too.
     bool firstPersonWallCollision = false;

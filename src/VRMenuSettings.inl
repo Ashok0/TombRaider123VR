@@ -5,7 +5,7 @@ const std::array<Setting,SettingCount>& Settings() {
         {L"ValveIndexControllers",L"Controller Type",0,1,1,true,[]{return Cfg().valveIndexControllers ? 1.f : 0.f;}},
         {L"VRBrighterColors",L"Color Scheme",0,1,1,true,[]{return Cfg().vrBrighterColors ? 1.f : 0.f;}},
         {L"HybridModernTankControls",L"Hybrid Modern/Tank Controls",0,1,1,true,[]{return Cfg().hybridModernTankControls ? 1.f : 0.f;}},
-        {L"FirstPersonBodyForwardCm",L"Body Position",0,20,1,false,[]{return Cfg().firstPersonBodyForwardCm;}},
+        {L"FirstPersonBodyForwardCm",L"Body Position",-20,20,1,false,[]{return Cfg().firstPersonBodyForwardCm;}},
         {L"FirstPersonArmLengthPercent",L"Arm Length",80,120,1,false,[]{return Cfg().firstPersonArmLengthPercent;}}
     }};
     return settings;

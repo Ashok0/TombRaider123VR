@@ -852,8 +852,9 @@ FirstPersonHandOffsetZ=0
 
 ; TR4/5 collection parity: full-body fitting and physical duck (TR3 only).
 FirstPersonFullBodyIK=1
-; Visual first-person body offset: 0 restores default; VR Options adjusts 0-20 cm.
-FirstPersonBodyForwardCm=10
+; Visual first-person body offset: 0 is the default fit; VR Options adjusts it
+; from -20 (back) to 20 (forward) cm.
+FirstPersonBodyForwardCm=0
 FirstPersonBodyYawSlackDegrees=45
 FirstPersonBodyLeanRadiusMetres=0.15
 FirstPersonBodyFollowSpeedMetres=0.9

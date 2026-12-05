@@ -2193,10 +2193,12 @@ locomotion::Vec BodyMeshOffset(const uint8_t* item) {
        DrawingNativeShadow() || !item || item!=g_headingItem || !GroundBodyAvailable(item)) return {};
     const int state=*reinterpret_cast<const int16_t*>(item+off::item_anim_state);
     if(!CanFitStandingBody(item) && state!=3 && state!=9 && state!=15 && (state<25 || state>29)) return {};
+    // Body Position: positive moves Lara's body forward under the view,
+    // negative moves it back.
     const float cm=Cfg().firstPersonBodyForwardCm;
-    if(!std::isfinite(cm) || cm<=0) return {};
+    if(!std::isfinite(cm) || cm==0) return {};
     const float heading=BodyPlacementHeading(item);
-    return locomotion::Rotate({0,std::min(cm,20.f)*.01f*LiveWorldUnitsPerMetre()},heading);
+    return locomotion::Rotate({0,std::clamp(cm,-20.f,20.f)*.01f*LiveWorldUnitsPerMetre()},heading);
 }
 
 bool BodyVisualOffsetApplies(const uint8_t* item) {

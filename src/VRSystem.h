@@ -172,8 +172,10 @@ private:
     mutable bool m_headingYawValid = false, m_headingYawVertical = false;
     bool m_runtimeRecenterPending = false, m_runtimeRecenterHadYaw = false;
     float m_runtimeRecenterYaw = 0;
-    bool m_runtimeRecenterHadHeight = false;
-    float m_runtimeRecenterHeightDrop = 0, m_runtimeRecenterEyeNeckY = .08f;
+    // Eye height above the neck pivot with a level gaze (.08 m up, .12 m
+    // forward model): the reference a System-button height calibration uses.
+    static constexpr float kLevelEyeNeckY = .08f;
+    void CaptureLevelNeutral(const float raw[3]);
     void HandleRuntimeEvent(const vr::VREvent_t& event);
     void ApplyRuntimeRecenter();
 

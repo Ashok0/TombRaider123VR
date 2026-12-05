@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include "VRMenuSettings.h"
 namespace tr::vrmenu {
 enum class Action { None,Change,Back };
@@ -36,7 +37,7 @@ struct ControllerPage {
         if(selected==4) return buttons&0x100000 ? 100.f : std::clamp(armLengthPercent+(buttons&0x40000000 ? -1.f : 1.f),80.f,120.f);
         if(selected!=3) return Enabled(selected) ? 0.f : 1.f;
         if(buttons&0x100000) return 0; // Select restores the exact default.
-        return std::clamp(bodyForwardCm+(buttons&0x40000000 ? -1.f : 1.f),0.f,20.f);
+        return std::clamp(bodyForwardCm+(buttons&0x40000000 ? -1.f : 1.f),-20.f,20.f);
     }
     const char* Name(int row) const {
         return row==0 ? "Controller Type" : row==1 ? "Color Scheme" : row==2 ? "Hybrid Modern/Tank Controls" : row==3 ? "Body Position" : "Arm Length";
@@ -45,7 +46,8 @@ struct ControllerPage {
         if(row==4) { std::snprintf(bodyValue,sizeof(bodyValue),"%.0f%%",armLengthPercent);return bodyValue; }
         if(row==3) {
             if(bodyForwardCm==0) return "Default (0 cm)";
-            std::snprintf(bodyValue,sizeof(bodyValue),"Forward %.0f cm",bodyForwardCm);return bodyValue;
+            std::snprintf(bodyValue,sizeof(bodyValue),"%s %.0f cm",bodyForwardCm<0 ? "Back" : "Forward",
+                          std::fabs(bodyForwardCm));return bodyValue;
         }
         return row==0 ? (index ? "Valve Index" : "Meta Touch") :
             row==1 ? (bright ? "Brighter" : "Dark") : (hybrid ? "On" : "Off");

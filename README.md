@@ -212,6 +212,17 @@ These changes apply to TR1, TR2 and TR3 in first person unless stated otherwise.
 Automated suites pass with no new failures; headset confirmation of the pump,
 stick-turn wall approach and ledge rumble is still pending.
 
+**System button calibrates Lara's height.** Holding the right System button in first
+person now also recalibrates Lara's standing height from where your head is when you
+press it, as the End key does. Previously it kept the old height, so standing up from a
+chair or recalibrating after a slouched start left Lara crouched or too tall. Pressing
+it while looking down at Lara does not make her shorter: the height is measured as if
+you were looking straight ahead, using the same eye-to-neck model the crouch detection
+uses. Lara's fitted body proportions and facing are unchanged. Every other height
+calibration (first person going live after a load, the view toggle, the End key) now
+uses the same level-gaze measurement, so a fresh load no longer starts with the camera
+floating above Lara when you happened to be looking down at that moment.
+
 **Head-relative sound.** Sound panning now follows the headset. Turning your head keeps each sound
 where it is in the world, and in first person sounds are heard from Lara's head rather than from
 where the third-person camera would be. Gunshots come from the controller that fired;
@@ -264,9 +275,14 @@ landings, ladders, monkey bars, water, death, scripted cameras, level changes,
 recentering and teleports never rumble. This supersedes the [October 9 ledge catch rumble](#ledge-catch-impact-rumble-2026-10-09).
 
 **Default body fit.** A missing INI, or an INI without these keys, now uses
-`FirstPersonBodyForwardCm=10` (Body Position 10 cm forward) and
+`FirstPersonBodyForwardCm=0` (Body Position at the original fit) and
 `FirstPersonArmLengthPercent=80` (Arm Length 80%). Existing INI values remain in
-effect.
+effect. The body default was 10 cm until standing height was levelled (see
+*System button calibrates Lara's height*): those 10 cm only compensated for an eye
+height captured up to ~15 cm too high, which put the body too far beneath the view.
+If your INI still has `FirstPersonBodyForwardCm=10` or similar from that time, set
+Body Position back to 0 in VR Options. Body Position now also goes backwards, down
+to -20 cm ("Back 20 cm"), for players who want Lara further behind the view.
 
 ### Connected arms and hanging visibility (2026-11-04)
 
@@ -424,7 +440,7 @@ about every decorative reflective surface.
 | `ValveIndexControllers` | `0` | Legacy Touch-style input; `1` selects the Index-oriented action path after restart. |
 | `ValveIndexGripPress` / `ValveIndexGripRelease` | `0.55` / `0.35` | Squeeze thresholds in Index mode. |
 | `VRBrighterColors` | `0` | Dark presentation; `1` selects Brighter. Also available in VR Options. |
-| `FirstPersonBodyForwardCm` | `10` | Body Position, 0-20 cm. Also in VR Options. |
+| `FirstPersonBodyForwardCm` | `0` | Body Position, -20 (back) to 20 (forward) cm. Also in VR Options. |
 | `FirstPersonArmLengthPercent` | `80` | Arm Length, 80-120%. Also in VR Options. |
 | `FirstPersonLandingDip` | `1` | Soft-landing camera/body dip depth; `0` disables, up to `3`. |
 | `FirstPersonShotgunPump` | `1` | Two-handed shotgun: pump with the left controller before each shot. |
