@@ -107,12 +107,14 @@ void TestRemainingParity() {
             "TR3 sprint retains native speed and animation while following VR heading");
     }
 
-    for(int state:{3,9,11,12,25,26,27,28,29}) for(int travel:{511,512}) {
+    for(int state:{3,9,11,12,25,26,27,28,29}) for(int ticks:{1,2}) {
         LedgeCatchHaptics flight;
-        flight.Before(true,item,0,state,true,0,0,0);flight.After(true,state,true,0,0,0);
-        flight.Before(true,item,0,state,true,travel,0,0);
-        Check(flight.After(true,10,true,9999,9999,9999)==(travel==512),
-            "half-tile catches qualify without minimum airtime, including reach and up-jump");
+        for(int tick=0;tick<ticks;++tick) {
+            flight.Before(true,item,0,state,true,tick*10,0,0);
+            if(tick+1<ticks) flight.After(true,state,true,tick*10,0,0);
+        }
+        Check(flight.After(true,10,true,9999,9999,9999)==(ticks==2),
+            "any mid-air catch with two airborne ticks qualifies, including reach and up-jump; a lone tick never does");
         Check(!flight.After(true,10,false,0,0,0),"confirmed catch feedback fires once");
     }
     LedgeCatchHaptics excursion;

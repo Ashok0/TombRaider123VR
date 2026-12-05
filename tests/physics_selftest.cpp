@@ -16,7 +16,9 @@ bool FirstPersonTorsoBufferKnown(unsigned) { return false; }
 void FirstPersonTorsoMeasure(unsigned,const float*,const float*,unsigned) {}
 
 void FirstPersonDrawLara(void* item,void*,void (__fastcall* draw)(void*)) { draw(item); }
-Config testConfig;
+// Fixtures predate the 10 cm / 80% shipped body fit; keep their original fit.
+inline Config LegacyFitConfig() { Config c; c.firstPersonBodyForwardCm=0; c.firstPersonArmLengthPercent=100; return c; }
+Config testConfig=LegacyFitConfig();
 RenderState testState{};
 Shader testShaders[kShaderCount]{};
 Layout testLayout{};
@@ -72,7 +74,7 @@ void Air(bool air, int fall) {
 void ResetPhysics() {
     using namespace tr;
     ResetSolver();
-    testConfig = Config{};
+    testConfig=LegacyFitConfig();
     testDll.laraItem = 8;
     const auto item = reinterpret_cast<uint64_t>(testItem);
     std::memcpy(testModule + 8, &item, 8);
@@ -210,7 +212,7 @@ int main(int argc, char** argv) {
     testConfig.dynamicBonesApply = false;
     DynamicBonesApplyToDraw();
     Require(!DynamicBonesAppliedToDraw(), "Apply=0 prevents rigid edits");
-    testConfig = Config{};
+    testConfig=LegacyFitConfig();
 
     // Compile the exact patched game sources on the installed driver without launching the game.
     HWND window = CreateWindowExW(0, L"STATIC", L"TR physics shader test", WS_POPUP,

@@ -14,7 +14,9 @@ struct GunHaptics {
         until[hand]=std::max(until[hand],now+duration);
     }
     void Shot(int hand,uint64_t now) { Burst(hand,now,80); }
-    void LedgeCatch(uint64_t now) { Shot(0,now);Shot(1,now); }
+    // Mid-air ledge catch: a long full-strength rumble on both controllers.
+    static constexpr uint64_t LedgeCatchMs=300;
+    void LedgeCatch(uint64_t now) { Burst(0,now,LedgeCatchMs);Burst(1,now,LedgeCatchMs); }
     void Hover(int hand,bool active,uint64_t now) {
         if(hand<0 || hand>1) return;
         hoverUntil[hand]=active ? now+100 : 0;

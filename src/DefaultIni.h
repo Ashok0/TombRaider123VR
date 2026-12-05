@@ -31,8 +31,8 @@ inline const char* DefaultIniText() {
 ; Defaults synchronized with the active Steam INI on 2026-11-27.
 [VR]
 ; First-person arm fit, independent of body height. Live in VR Options.
-; 80..120 percent; default 100. Connected arms extend freely to the controllers.
-FirstPersonArmLengthPercent=100
+; 80..120 percent; default 80. Connected arms extend freely to the controllers.
+FirstPersonArmLengthPercent=80
 Enabled=1
 ; Built-in stock-texture effect enhancement. No EffectRetex DDS installation.
 ; Set to 0 to restore native appearance; restart the game after changing.
@@ -846,7 +846,7 @@ FirstPersonHandOffsetZ=0
 ; TR4/5 collection parity: full-body fitting and physical duck (TR3 only).
 FirstPersonFullBodyIK=1
 ; Visual first-person body offset: 0 restores default; VR Options adjusts 0-20 cm.
-FirstPersonBodyForwardCm=0
+FirstPersonBodyForwardCm=10
 FirstPersonBodyYawSlackDegrees=45
 FirstPersonBodyLeanRadiusMetres=0.15
 FirstPersonBodyFollowSpeedMetres=0.9

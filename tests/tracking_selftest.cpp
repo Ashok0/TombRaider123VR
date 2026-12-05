@@ -19,7 +19,9 @@ uint64_t GameDllBase() { return 0; }
 void WorldInventoryRecenter() {}
 void VRMenuShutdown() {}
 void GamepadControllerProbe(bool,bool) {}
-Config testConfig;
+// Fixtures predate the 10 cm / 80% shipped body fit; keep their original fit.
+inline Config LegacyFitConfig() { Config c; c.firstPersonBodyForwardCm=0; c.firstPersonArmLengthPercent=100; return c; }
+Config testConfig=LegacyFitConfig();
 bool testFirstPerson=false;
 const Config& Cfg() { return testConfig; }
 bool FirstPersonActive() { return testFirstPerson; }

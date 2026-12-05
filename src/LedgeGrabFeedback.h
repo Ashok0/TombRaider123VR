@@ -8,7 +8,8 @@ struct LedgeGrabFeedback {
     struct Position { float x=0,y=0,z=0; };
     Position start{},last{};
     float low=0,high=0;
-    bool tracking=false,large=false;
+    bool tracking=false;
+    int samples=0; // airborne native ticks in this flight
     void Reset() { *this={}; }
     static bool JumpState(int state) {
         return state==3 || state==9 || state==11 || state==12 ||
@@ -24,15 +25,17 @@ struct LedgeGrabFeedback {
         if (tracking && dx*dx+dy*dy+dz*dz>2048.f*2048.f) Reset();
         if (!tracking) { start=position;low=high=position.y;tracking=true; }
         last=position;low=std::min(low,position.y);high=std::max(high,position.y);
-        const float x=position.x-start.x,z=position.z-start.z;
-        // Half a native tile of horizontal travel or vertical excursion.
-        // Sample BEFORE collision, so the ledge alignment snap cannot qualify.
-        large=large || x*x+z*z>=512.f*512.f || high-low>=512.f;
+        ++samples;
     }
     bool Finish(bool enabled,int state,bool gravity) {
         // LaraTestHangJump can leave gravity set until the next hang tick.
         // State 10 is a ledge catch; monkey-bar hang (75) is a different state.
-        const bool caught=enabled && tracking && large && state==10;
+        // Any catch at the end of real airborne flight (jump or fall, short
+        // hops and up-jumps included): at least two airborne ticks, so a
+        // relocation, level change, recenter or interruption that leaves only
+        // the catch tick cannot qualify. Samples are taken BEFORE collision,
+        // so the ledge alignment snap alone never starts a flight.
+        const bool caught=enabled && tracking && samples>=2 && state==10;
         if (!enabled || state==10 || !gravity || !JumpState(state)) Reset();
         return caught;
     }

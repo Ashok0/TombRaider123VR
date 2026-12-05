@@ -29,7 +29,9 @@ bool testFlareReady=false;
 bool CollectionFlareReady() { return testFlareReady; }
 bool VRSystem::LevelHeadPose(vr::HmdMatrix34_t&) const { return false; }
 Affine VRSystem::AnchoredEyeView(Eye,const vr::HmdMatrix34_t&) const { return Affine::Identity(); }
-Config testConfig;
+// Fixtures predate the 10 cm / 80% shipped body fit; keep their original fit.
+inline Config LegacyFitConfig() { Config c; c.firstPersonBodyForwardCm=0; c.firstPersonArmLengthPercent=100; return c; }
+Config testConfig=LegacyFitConfig();
 VRSystem testVR;
 RenderState testRenderState{};
 RenderState& VidState() { return testRenderState; }
@@ -193,7 +195,7 @@ void Reset(int state,Vec stick,bool smooth,float heading=0) {
     Field<int16_t>(off::item_anim_state)=int16_t(state);
     Field<int16_t>(off::item_goal_state)=int16_t(state);
     Field<int16_t>(off::item_speed)=10;
-    testConfig=Config{};
+    testConfig=LegacyFitConfig();
     testConfig.firstPersonFullBodyIK=false; // Legacy movement fixtures; body fixtures opt in explicitly.
     testInventory=0;testLevel=0;testInventoryScene=false;g_inventoryScenePoseValid=false;
     ResetBodyFollower();g_autoBodyCalibration={};ResetPhysicalHolsters();
