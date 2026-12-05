@@ -104,6 +104,7 @@
 #include "PortalCull.h"
 #include "Sky.h"
 #include "FirstPerson.h"
+#include "BulletDecals.h"
 #include "VRSystem.h"
 
 #include <cstring>
@@ -1596,6 +1597,9 @@ void __cdecl Detour_ogl_present() {
         return;
     }
 
+    // World decals go in before the eye halves are marked and submitted.
+    BulletDecalsPresent(FmvActive());
+
     if (Cfg().eyeMarkers) Stereo().MarkEyes();
 
     // Hand both halves to the compositor before the swap so the runtime gets the
@@ -1687,6 +1691,7 @@ void RemoveHooks() {
     DynamicBonesShutdown();
     BoneSkinShutdown();
     EnhancedEffectsShutdown();
+    BulletDecalsShutdown();
     GamepadShutdown();
     FirstPersonShutdown();
     SkyShutdown();

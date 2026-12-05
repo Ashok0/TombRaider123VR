@@ -15,6 +15,8 @@ namespace tr {
 struct Config {
     bool  enabled          = true;
     bool  enhancedEffects  = true; // Stock-texture fire, glow, particle and bubble enhancement.
+    bool  bulletHoles      = true; // Decals where Lara's shots hit room geometry.
+    int   bulletHoleLimit  = 64;   // 1..256, oldest replaced first
 
     // Mono head-tracking bring-up mode.
     //

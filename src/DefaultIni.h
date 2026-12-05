@@ -37,6 +37,10 @@ Enabled=1
 ; Built-in stock-texture effect enhancement. No EffectRetex DDS installation.
 ; Set to 0 to restore native appearance; restart the game after changing.
 EnhancedEffects=1
+; Bullet holes where shots hit walls, floors and ceilings, in first or third
+; person. BulletHoleLimit (1-256) caps how many stay; the oldest goes first.
+BulletHoles=1
+BulletHoleLimit=64
 
 ; Mode = mono | stereo
 ;

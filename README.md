@@ -212,6 +212,13 @@ These changes apply to TR1, TR2 and TR3 in first person unless stated otherwise.
 Automated suites pass with no new failures; headset confirmation of the pump,
 stick-turn wall approach and ledge rumble is still pending.
 
+**Bullet holes.** Shots that hit walls, floors or ceilings in TR1, TR2 and TR3 now leave a
+dark, chipped bullet hole, in first or third person. Each hole is painted onto the
+surface the game actually draws, using the scene depth, so it lies flat on brick and
+stone instead of floating in front. Holes stay until `BulletHoleLimit` (default 64)
+is reached, then the oldest goes. A hole disappears if its surface moves, for example a
+door that opens, and all holes clear on a level change. `BulletHoles=0` turns them off. Headset confirmation in TR1-3 is still pending.
+
 **Running auto-jump distance.** Holding Jump during a running jump now keeps
 the native run-up and takes off on the last supported stride before the drop.
 The earlier assist could leave the ground several strides early and fall short
@@ -415,6 +422,8 @@ about every decorative reflective surface.
 | `FirstPersonArmLengthPercent` | `80` | Arm Length, 80-120%. Also in VR Options. |
 | `FirstPersonLandingDip` | `1` | Soft-landing camera/body dip depth; `0` disables, up to `3`. |
 | `FirstPersonShotgunPump` | `1` | Two-handed shotgun: pump with the left controller before each shot. |
+| `BulletHoles` | `1` | Bullet holes where Lara's shots hit walls, floors and ceilings, in first or third person. |
+| `BulletHoleLimit` | `64` | How many bullet holes stay (1-256); the oldest goes first. |
 
 Defaults apply to new INIs and missing keys; existing explicit values remain in
 effect. Object interactions, flare gesture, wrist caps and Classic body

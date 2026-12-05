@@ -36,6 +36,7 @@
 #include "LandingDip.h"
 #include "JumpArmIK.h"
 #include "JumpBodyBlend.h"
+#include "BulletDecals.h"
 
 #include <windows.h>
 #include <intrin.h>
@@ -3858,6 +3859,8 @@ void __cdecl Detour_AnimatePistols(int32_t weapon) {
 int32_t __cdecl Detour_GetTargetOnLOS(ShotVector* source,ShotVector* dest,
                                       int32_t flags,int32_t mode) {
     const auto original=g_hGetTargetOnLOS.Original<Fn_GetTargetOnLOS>();
+    // Bullet holes recover the exact wall point from the shot's real origin.
+    if (source) BulletDecalShotSource(source->x,source->y,source->z);
     if (g_firingHand<0 || !source || !dest || !g_boundDll || !g_boundBase)
         return original(source,dest,flags,mode);
     const uint64_t caller=reinterpret_cast<uint64_t>(_ReturnAddress())-g_boundBase;
@@ -3885,6 +3888,7 @@ int32_t __cdecl Detour_GetTargetOnLOS(ShotVector* source,ShotVector* dest,
         dest->y=int32_t(std::lround(endpoint.y));
         dest->z=int32_t(std::lround(endpoint.z));
     }
+    BulletDecalShotSource(source->x,source->y,source->z);
     return original(source,dest,flags,mode);
 }
 
@@ -5367,6 +5371,8 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
             locomotion::Radians(pose->y_rot),locomotion::Radians(pose->x_rot));
     }
     g_hGenerateW2V.Original<Fn_GenerateW2V>()(pose);
+    if (pose && IsSceneCall(caller) && g_boundDll->w2vMatrix)
+        BulletDecalSceneCamera(Ptr<int32_t>(g_boundDll->w2vMatrix));
 }
 
 bool Install(const GameDllLayout& d, uint64_t base) {
