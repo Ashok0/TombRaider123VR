@@ -420,6 +420,7 @@ struct ShotgunBinding {
     uint64_t since=0;            // pose serial of first capture; applies from the next frame
 } g_shotgunBinding;
 uint64_t g_shotgunSlideSerial=0;
+uint64_t g_shotgunGripSerial=0; // pose serial whose left wrist is the shotgun forend grip
 double g_shotgunLastShot=-10;
 motiongun::EquipInput g_gunEquip;
 int g_triggerWeapon=0;
@@ -2037,6 +2038,7 @@ void ApplyShotgunGrip(motiongun::Frame& left) {
         if(g_shotgunSlide.Update(now)) { g_shotgunPump.Rack();VR().GunShotHaptic(0); }
     }
     left={grip.basis,motiongun::Add(grip.origin,motiongun::Scale(back,g_shotgunSlide.travel))};
+    g_shotgunGripSerial=VR().PoseSerial();
 }
 
 bool BuildControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& controller) {
@@ -3107,6 +3109,21 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         const float side=hand ? 1.f : -1.f;
         Vec pole{side*.6f*std::cos(heading)-.25f*std::sin(heading),1.f,
                  -side*.6f*std::sin(heading)-.25f*std::cos(heading)};
+        Frame armBind[3]={bind[first],bind[first+1],bind[first+2]};
+        // Shotgun forend: the left wrist is the authored two-hand grip carried
+        // by the tracked gun. Carry the authored elbow bend and forearm/upper
+        // arm roll with it too; the generic free-hand pole and rest-pose roll
+        // relation wind the arm when the palm is under the forend.
+        if(!grip && hand==0 && g_shotgunGripSerial==VR().PoseSerial()) {
+            Frame inverseRight{};Vec reach{};
+            const Vec elbow=Sub(native[12].origin,native[11].origin);
+            if(Inverse(native[10],inverseRight) && firstperson::Unit(Sub(native[13].origin,native[11].origin),reach)) {
+                const Vec bend=Sub(elbow,Scale(reach,Dot(elbow,reach)));
+                const Vec carried=Transform(Multiply(trackedBodyHands[1].basis,inverseRight.basis),bend);
+                if(std::isfinite(Dot(carried,carried)) && Dot(carried,carried)>1.e-6f) pole=carried;
+                for(int i=0;i<3;++i) armBind[i]=native[first+i];
+            }
+        }
         if(grip) {
             const Frame authored[3]={native[first],native[first+1],native[first+2]};
             Frame solved[3]{};
@@ -3114,7 +3131,6 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             for(int i=0;i<3;++i) posed[first+i]=solved[i];
             continue;
         }
-        const Frame armBind[3]={bind[first],bind[first+1],bind[first+2]};
         const Frame jumpReference{referenceYaw,Sub(eye,cameraOffset)};
         if(!PrepareJumpArm(item,hand,jumpReference,chain)) return false;
         if(!grip && MotionReady() && CurrentMotionWeapon()==1 &&
@@ -3296,7 +3312,7 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
         }
         const float heading=locomotion::Radians(reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos)->y_rot);
         const float side=hand ? 1.f : -1.f;
-        const motiongun::Vec pole{side*.6f*std::cos(heading)-.25f*std::sin(heading),
+        motiongun::Vec pole{side*.6f*std::cos(heading)-.25f*std::sin(heading),
                           1.f,-side*.6f*std::sin(heading)-.25f*std::cos(heading)};
         motiongun::Frame bind[3]{};
         // Transport roll across the elbow using authored upper/forearm axes.
@@ -3304,6 +3320,18 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
         // forearm/wrist result remains identical to the complete body chain.
         for(int segment=present[0] ? 0 : 1;segment<3;++segment)
             if(!ReadIKBind(obj,count,bones,mapping,poses,first+segment,bind[segment])) return false;
+        // Shotgun forend grip: keep the authored two-hand elbow bend and arm
+        // roll (see ApplyFullBodyIK) instead of the free-hand defaults.
+        if(hand==0 && present[0] && present[1] && present[2] && g_shotgunGripSerial==VR().PoseSerial()) {
+            motiongun::Vec reach{};
+            const auto elbow=Sub(native[1].origin,native[0].origin);
+            if(firstperson::Unit(Sub(native[2].origin,native[0].origin),reach)) {
+                const auto bend=Sub(elbow,motiongun::Scale(reach,motiongun::Dot(elbow,reach)));
+                if(std::isfinite(motiongun::Dot(bend,bend)) && motiongun::Dot(bend,bend)>1.e-6f) {
+                    pole=bend;for(int i=0;i<3;++i) bind[i]=native[i];
+                }
+            }
+        }
         motiongun::Frame chain[3]={native[0],native[1],native[2]};
         if(armed && CurrentMotionWeapon()==1 && g_pistolBodyScope) {
             motiongun::Frame torso{},torsoBind{};
