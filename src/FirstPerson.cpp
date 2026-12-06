@@ -385,6 +385,9 @@ int g_renderArm = -1;
 int g_renderWrist = -1;
 float g_handSkinPalette[32*12]{};
 bool g_bodySkinScope=false, g_bodySkinReady=false;
+// Holster passes reuse the palette solved earlier in the same DrawLaraHD: the
+// body/arm solvers are stateful and must run only for the passes they own.
+bool g_bodyPaletteReuse=false, g_bodyPaletteFresh=false;
 bool g_shadowSkinScope=false,g_shadowSkinReady=false;
 uint32_t g_shadowMeshBits=0,g_shadowSkinMask=0,g_shadowWristMask=0;
 float g_shadowSkinPalette[32*12]{};
@@ -392,6 +395,7 @@ unsigned g_armIKSolved=0, g_armIKFailed=0;
 uint32_t g_bodySkinMask=0;
 float g_bodySkinPalette[32*12]{}; // Complete native animation for physics.
 float g_bodyRenderPalette[32*12]{}; // Eye-view IK; never feeds the simulation.
+float g_holsterSkinPalette[32*12]{},g_holsterRenderPalette[32*12]{}; // body pass, for holsters
 firstperson::ArmTwistState g_unarmedTwist[2]{};
 firstperson::JumpArmIK g_jumpArms[2];
 motiongun::Vec g_handSkinCentre{};
@@ -492,6 +496,11 @@ int g_sidearmAnimationWeapon=0;
 
 
 int g_bodySizeObject=-1;
+// The last completed fit, kept across body resets (level load, first person
+// going live) so Lara is not drawn at native size until the new fit lands.
+firstperson::BodySizeCalibration g_bodySizePrevious;
+int g_bodySizePreviousObject=-1;
+bool g_bodySizeProvisional=false;
 firstperson::RoomscaleFollower g_roomscaleFollower;
 firstperson::HeightCrouch g_heightCrouch;
 LARGE_INTEGER g_roomscaleFollowTime{};
@@ -514,7 +523,10 @@ void ResetBodyFollower(bool preserveFit=false) {
     g_pistolRoll={};
     g_pistolArmPose.valid=false;
     g_bodyFollower.Reset();g_roomscaleFollower={};g_roomscaleFollowTime={};
-    if(!preserveFit) { g_bodySize.Reset();g_bodySizeObject=-1; }
+    if(!preserveFit) {
+        if(g_bodySize.valid && !g_bodySizeProvisional) { g_bodySizePrevious=g_bodySize;g_bodySizePreviousObject=g_bodySizeObject; }
+        g_bodySize.Reset();g_bodySizeObject=-1;g_bodySizeProvisional=false;
+    }
     g_torsoPose.Reset();
     g_groundGait.Reset();g_groundGaitObject=-1;
     g_bodyLanding=false;g_bodyVisibility={};
@@ -1403,9 +1415,24 @@ void __cdecl Detour_DrawCreatureHD(void* item, int32_t useMeshBits) {
             g_bodySkinScope=true;g_bodySkinReady=false;
             const bool previousWristScope=g_bodyWristSeamScope;g_bodyWristSeamScope=true;
             g_hDrawCreatureHD.Original<Fn_DrawCreatureHD>()(item,1);
+            if(g_bodySkinReady) {
+                std::memcpy(g_holsterSkinPalette,g_bodySkinPalette,sizeof(g_holsterSkinPalette));
+                std::memcpy(g_holsterRenderPalette,g_bodyRenderPalette,sizeof(g_holsterRenderPalette));
+                g_bodyPaletteFresh=true;
+            }
             g_bodyWristSeamScope=previousWristScope;
             g_bodySkinScope=g_bodySkinReady=false;bits=saved;g_pistolBodyScope=false;
             return;
+        }
+        // DrawLaraHD draws each thigh holster model as its own masked pass
+        // (left 0x1/0x2, right 0x10). Draw only such pure holster passes, on
+        // the main body pass's palette from this frame; every other masked
+        // pass keeps its previous handling untouched.
+        const uint32_t holsters=saved&bodyMask;
+        if (saved && !(saved&~0x13u) && holsters && g_bodyPaletteFresh) {
+            bits=holsters;g_bodySkinScope=true;g_bodySkinReady=false;g_bodyPaletteReuse=true;
+            g_hDrawCreatureHD.Original<Fn_DrawCreatureHD>()(item,1);
+            g_bodyPaletteReuse=false;g_bodySkinScope=g_bodySkinReady=false;bits=saved;
         }
         const uint32_t forearms=saved&0x1200u&bodyMask;
         if (forearms) {
@@ -2896,16 +2923,24 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         if(joint==14 && g_bodyFollower.valid) {
             if(mainBody && (g_bodySizeObject!=object ||
                (g_bodySize.valid && std::fabs(g_bodySize.units-scale)>.01f))) {
-                g_bodySize.Reset();g_bodySizeObject=object;g_groundTorso.Reset();
+                g_bodySize.Reset();g_bodySizeObject=object;g_groundTorso.Reset();g_bodySizeProvisional=false;
+            }
+            // Until this session's fit lands, draw with the previous fit for
+            // the same model and world scale instead of native size.
+            if(mainBody && !g_bodySize.valid && g_bodySizePrevious.valid &&
+               g_bodySizePreviousObject==object && std::fabs(g_bodySizePrevious.units-scale)<=.01f) {
+                g_bodySize=g_bodySizePrevious;g_bodySizeProvisional=true;
             }
             // Remove only physical height displacement from the eye. The
             // comfortable scene-camera height stays fixed during calibration.
-            if(Cfg().firstPersonBodyScale==0 && !g_bodySize.valid && mainBody && state==2 &&
+            firstperson::BodySizeCalibration fresh;
+            if(Cfg().firstPersonBodyScale==0 && (!g_bodySize.valid || g_bodySizeProvisional) && mainBody && state==2 &&
                !g_autoBodyCalibration.pending && !g_mountBodyTransition.active &&
                CanWalk(item) && !UseLandingCamera(item) && !g_stanceEye.transition &&
                std::fabs(VR().FirstPersonHeightDrop())<.06f &&
-               g_bodySize.Capture(native,anchorInPalette,
+               fresh.Capture(native,anchorInPalette,
                    anchorInPalette.y+headDelta.y-VR().FirstPersonVerticalOffset()*scale,scale)) {
+                g_bodySize=fresh;g_bodySizeProvisional=false;
                 g_torsoPose.Reset();g_groundTorso.Reset();
                 LogF("firstperson: standing body scale=%.3f (eye/floor fit; fixed until recenter or model change)",g_bodySize.factor);
             }
@@ -3481,6 +3516,11 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
                         *reinterpret_cast<const uint32_t*>(item+off::item_mesh_bits),mapping,count);
                     g_bodyWristSeamMask=g_bodyWristSeamScope ?
                         firstperson::SkinJointMask(firstperson::HandMeshBits,mapping,count)&~g_bodySkinMask : 0;
+                    if(g_bodyPaletteReuse && g_bodyPaletteFresh) {
+                        std::memcpy(g_bodySkinPalette,g_holsterSkinPalette,sizeof(g_bodySkinPalette));
+                        std::memcpy(g_bodyRenderPalette,g_holsterRenderPalette,sizeof(g_bodyRenderPalette));
+                        g_bodySkinReady=true;return;
+                    }
                     // Jiggle reads the complete skeleton with render placement,
                     // before controller arms and visibility masks are applied.
                     ApplyLadderTorsoClearance(item,Ptr<float>(g_boundDll->joints),count);
@@ -5785,7 +5825,9 @@ unsigned FirstPersonHolsterGrips(bool left,bool right,bool leftValid,bool rightV
 }
 void FirstPersonDrawLara(void* item,void* app,void (__fastcall* draw)(void*)) {
     HolsterRenderScope scope(static_cast<uint8_t*>(item),static_cast<uint8_t*>(app));
+    g_bodyPaletteFresh=false;
     draw(item);
+    g_bodyPaletteFresh=false;
 }
 bool FirstPersonFlareTip(int32_t (&tip)[3]) {
     if(!FlareIKReady()) return false;
