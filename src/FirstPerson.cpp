@@ -6106,6 +6106,9 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
         } else {
             if(status==4) g_holsterWasReady=true;
             if(!g_holsters.mask && status==0) g_holsterWasReady=false;
+            // The timeout guards only an outstanding request: once native has
+            // reached the requested state, a later grab starts a fresh clock.
+            if(g_holsters.mask ? status==4 : status==0) g_holsterRequestTime=0;
             if(g_holsters.request) {
                 if(g_holsters.mask) *Ptr<int16_t>(g_boundDll->lara+6)=int16_t(g_holsters.weapon);
                 g_gunEquip.desiredArmed=g_holsters.mask!=0;g_gunEquip.pending=true;
