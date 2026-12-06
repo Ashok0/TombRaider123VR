@@ -4839,6 +4839,13 @@ void UpdateLocomotion(PHD_3DPOS& pose) {
         g_renderTurn.Reset();
         g_bodyTime = {};
         ResetPhysicalSwitch(); ResetPhysicalFlareThrow(); VR().RecenterHead();
+        // First person just engaged or resumed (view toggle, water exit, any
+        // camera interruption). This frame's eye may still be easing in from
+        // the chase camera and the player may not be upright: fitting Lara's
+        // size or standing height now can make her a giant with the camera
+        // at her chest. Use the same delayed standing calibration as a level
+        // load: stand still, head level, then height and body size are fitted.
+        g_autoBodyCalibration.pending=true;g_autoBodyCalibration.waiting=false;
         LogF("locomotion: aligned base=%.1f body=%.1f controls=%s",
              g_heading.base * 180 / Pi, Radians(pos.y_rot) * 180 / Pi,
              NewControls() ? "modern" : "tank");
