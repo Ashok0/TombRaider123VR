@@ -636,8 +636,14 @@ bool IsLadder(const uint8_t* item) {
         *reinterpret_cast<const int16_t*>(item+off::item_anim_state));
 }
 
+// With a weapon in hand every landing is canned: native body, camera and arms.
+bool LandingWithGunsDrawn() {
+    if(!g_boundDll || !g_boundBase) return false;
+    const int status=*reinterpret_cast<const int16_t*>(g_boundBase+g_boundDll->lara+off::lara_gun_status);
+    return status>=2 && status<=4;
+}
 bool OrdinaryJumpLanding(const uint8_t* item) {
-    return g_active && Cfg().firstPersonMovementStabilization && g_groundEye.valid &&
+    return g_active && Cfg().firstPersonMovementStabilization && g_groundEye.valid && !LandingWithGunsDrawn() &&
         g_jumpLanding.owner==item && g_jumpLanding.level==AppFlag(drva::app_off::level) &&
         g_jumpLanding.ordinary && item && CanWalk(item) && locomotion::IsLandingAnimation(
             *reinterpret_cast<const int16_t*>(item+off::item_anim_state),
@@ -1127,8 +1133,9 @@ void ApplyCrouchTravelHeading(uint8_t* item) {
 }
 
 bool HeadAimFor(uint8_t* item) {
+    // Canned landings keep the native arm animation, not the head direction.
     return item && Cfg().firstPersonHeadAim && g_active && g_haveHeading &&
-           Gate() && item == g_headingItem &&
+           Gate() && item == g_headingItem && !NativeLandingAnimation(item) &&
            item == *Ptr<uint8_t*>(g_boundDll->laraItem);
 }
 
