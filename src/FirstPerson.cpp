@@ -5304,7 +5304,10 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
             ++g_skipped;
         }
         FirstPersonControlModeUpdate();
-        if (wasActive && !g_active) { ResetPhysicalSwitch(); ResetPhysicalFlareThrow(); VR().RecenterHead(); }
+        // Physical turning in first person turns Lara, not the chase camera's
+        // forward. Handing over to a chase/scripted camera (water, cutscenes)
+        // re-levels the shared yaw like the System button, so Lara stays in view.
+        if (wasActive && !g_active) { ResetPhysicalSwitch(); ResetPhysicalFlareThrow(); VR().RecenterView(); }
         // Roll visibility belongs only to the active first-person gameplay
         // scene. The title, inventory and other UI scenes reuse this camera
         // path and Lara's last animation state, so evaluating the state before
@@ -5330,16 +5333,17 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
             const bool standing=item && g_groundEye.valid && CanWalk(item) &&
                 *reinterpret_cast<const int16_t*>(item+off::item_anim_state)==2 &&
                 !UseLandingCamera(item) && !g_mountBodyTransition.active && !g_stanceEye.transition && VR().HeadPose(head);
+            bool calibrateNow=false;
             {
                 // A level head held 10 cm+ above the measured standing height for half
                 // a second (runtime origin shift, player stood up) means that height
                 // is stale: measure it again from a verified standing pose.
                 static double highSince=-1;
-                const bool high=standing && !g_autoBodyCalibration.pending && std::fabs(head.m[1][2])<.35f &&
+                const bool high=standing && std::fabs(head.m[1][2])<.35f &&
                     VR().FirstPersonHeightDrop()<-.10f;
                 if(!high) highSince=-1;
                 else if(highSince<0 || TurnTime()<highSince) highSince=TurnTime();
-                else if(TurnTime()-highSince>.5) { highSince=-1;FirstPersonRequestStandingCalibration("head 10cm+ above standing height"); }
+                else if(TurnTime()-highSince>.5) { highSince=-1;calibrateNow=true;Log("firstperson: head 10cm+ above standing height (tracking origin drift?); recalibrating now"); }
                 static double nextWaitLog=0;
                 if(!g_autoBodyCalibration.pending) nextWaitLog=TurnTime()+2;
                 else if(TurnTime()>=nextWaitLog) {
@@ -5350,12 +5354,13 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
                         -head.m[1][2],VR().FirstPersonHeightDrop());
                 }
             }
-            if(g_autoBodyCalibration.Ready(standing,{head.m[0][3],head.m[1][3],head.m[2][3]},TurnTime(),
+            if(calibrateNow || g_autoBodyCalibration.Ready(standing,{head.m[0][3],head.m[1][3],head.m[2][3]},TurnTime(),
                 {-head.m[0][2],-head.m[1][2],head.m[2][2]})) {
                 // Delayed standing-height fitting must not re-zero physical
                 // walking or discard the established horizontal camera/pivot.
                 locomotion::Vec horizontal{};VR().FirstPersonViewOffset(horizontal.x,horizontal.z);
                 const auto bodyAnchor=g_controllerBodyAnchor;
+                g_autoBodyCalibration.pending=g_autoBodyCalibration.waiting=false;
                 ResetBodyFollower();ResetPhysicalHolsters();g_stanceEye.Reset();
                 ResetPhysicalFlareThrow(); VR().RecenterHead(true);
                 VR().ConsumeHeadFloorOffset(-horizontal.x,-horizontal.z);
