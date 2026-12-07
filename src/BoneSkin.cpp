@@ -11,6 +11,7 @@
 #include "HandSkin.h"
 #include "WristCap.h"
 #include "EnhancedEffects.h"
+#include "WetSkinShader.h"
 
 #include <windows.h>
 #include <cmath>
@@ -254,6 +255,18 @@ void __fastcall Detour_shader_init(Shader* shader, int cull, int fvf,
             } else Log("body clearance: shader rejected; retaining previous shader");
         }
     }
+    std::string wetVs,wetFs;
+    if(c.enabled && c.wetSkin>0 && useVs && useFs) {
+        wetVs=useVs;wetFs=useFs;
+        if(wetskin::Patch(wetVs,wetFs)) {
+            gl::Load();
+            if(gl::LoadedShaderApi() && HandProgramCompiles(wetVs,wetFs)) {
+                useVs=wetVs.c_str();useFs=wetFs.c_str();
+                static int wetPatched=0;
+                if(++wetPatched==1) Log("wetskin: wet sheen added to Lara's body shader");
+            } else Log("wetskin: shader rejected; retaining previous shader");
+        }
+    }
     original(shader, cull, fvf, useVs, useFs);
 
     // shader_init just gave this Shader a fresh program. If the name is being
@@ -274,6 +287,8 @@ constexpr uint32_t kMaxProgram = 4096;
 struct ProgramState {
     GLint locClearance=-2,locClearanceJoints=-2;
     bool clearanceLive=false;
+    GLint locWet=-2;
+    bool wetLive=false;
     GLint locBone   = -2;     // -2 = not looked up yet, -1 = not one of ours
     GLint locRegion = -2;
     bool  live      = false;  // uDynBone.w currently uploaded as 1
@@ -1175,6 +1190,21 @@ void BoneSkinAfterValidate(bool jointApplied) {
                     gl::Uniform4fv(p.locClearanceJoints,1,mask);
                 }
                 p.clearanceLive=active;
+            }
+            if(p.locWet==-2) p.locWet=gl::GetUniformLocation(program,"uWetSkin");
+            {
+                float wet[36]{};const bool active=!shadow && FirstPersonWetSkin(wet);
+                static int wetDiag=0;
+                if(active && wetDiag<4) {
+                    ++wetDiag;
+                    LogF("wetskin: Lara draw shader=%d program=%u uWetSkin=%d wet=[%.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f]",
+                         state.shader,program,p.locWet,wet[0],wet[1],wet[2],wet[3],wet[4],wet[5],wet[6],wet[7]);
+                }
+                if(p.locWet<0) { p.wetLive=false; }
+                else {
+                if(active || p.wetLive) gl::Uniform4fv(p.locWet,9,wet);
+                p.wetLive=active;
+                }
             }
             if (p.locSlide==-2) {
                 p.locSlide=gl::GetUniformLocation(program,"uShotgunSlide");

@@ -17,6 +17,10 @@ struct Config {
     bool  enhancedEffects  = true; // Stock-texture fire, glow, particle and bubble enhancement.
     bool  bulletHoles      = true; // Decals where Lara's shots hit room geometry.
     int   bulletHoleLimit  = 64;   // 1..256, oldest replaced first
+    bool  wetDrips = true;          // Lara drips after leaving the water
+    float wetDripSeconds = 30.f;    // how long until she is dry
+    float wetDripAmount = 1.f;      // drip rate multiplier, 0..4
+    float wetSkin = 1.f;            // wet sheen strength while drying, 0..2
     bool  headRelativeAudio = true; // Pan and attenuate sounds from the headset, not the game camera.
 
     // Mono head-tracking bring-up mode.

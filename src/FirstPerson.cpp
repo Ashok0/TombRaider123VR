@@ -1,4 +1,5 @@
 #include "FirstPerson.h"
+#include "WetDrips.h"
 #include "SwitchPosePath.h"
 #include "ButtonTouch.h"
 #include "ValveTurn.h"
@@ -1345,7 +1346,19 @@ bool g_unarmedHandScope=false;
 // keep their existing targets; this scope changes visibility only.
 int g_transitionHand=-1;
 
+// Lara's own HD body draw (not other creatures) carries the wet sheen.
+const uint8_t* g_wetSkinItem=nullptr;
+struct WetSkinScope {
+    const uint8_t* saved;
+    explicit WetSkinScope(const void* item):saved(g_wetSkinItem) {
+        g_wetSkinItem=item && g_boundDll && g_boundBase && item==*Ptr<uint8_t*>(g_boundDll->laraItem) ?
+            static_cast<const uint8_t*>(item) : nullptr;
+    }
+    ~WetSkinScope() { g_wetSkinItem=saved; }
+};
+
 void __cdecl Detour_DrawCreatureHD(void* item, int32_t useMeshBits) {
+    const WetSkinScope wetSkin(item);
     if (DrawingNativeShadow()) {
         g_shadowSkinScope=true;g_shadowSkinReady=false;
         g_shadowMeshBits=useMeshBits && item ?
@@ -6044,6 +6057,37 @@ void FirstPersonTorsoMeasure(unsigned buffer,const float low[3],const float high
     g_torsoSurface.Add(g_torsoSurface.owner,buffer,{low[0],low[1],low[2]},{high[0],high[1],high[2]},vertices);
     if(vertices>=8) LogF("firstperson: measured torso buffer=%u vertices=%u local bounds=(%.1f,%.1f,%.1f)..(%.1f,%.1f,%.1f)",
         buffer,vertices,low[0],low[1],low[2],high[0],high[1],high[2]);
+}
+
+bool FirstPersonWetSkin(float out[36]) {
+    std::fill(out,out+36,0.f);
+    if(!g_wetSkinItem || DrawingNativeShadow() || !g_boundDll || !g_boundBase) return false;
+    float levels[15]{};
+    if(!WetSkinLevels(levels)) return false;
+    const int object=*reinterpret_cast<const int16_t*>(g_wetSkinItem+off::item_object_number);
+    static int diag=0;
+    if(diag<3) { ++diag;LogF("wetskin: Lara is wet (object %d, torso %.2f, legs %.2f)",object,levels[7],levels[1]); }
+    if(object<0) return false;
+    const auto* geom=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride+off::object_geom;
+    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
+    if(bones>0 && !mapping) return false;
+    const int count=std::min(bones>0 ? bones : 15,36);
+    bool any=false;
+    for(int i=0;i<count;++i) {
+        const int mesh=mapping ? mapping[i] : i;
+        if(mesh>=0 && mesh<15) { out[i]=levels[mesh];any|=out[i]>0; }
+    }
+    if(diag<6) { ++diag;LogF("wetskin: palette bones=%d mapped=%d any=%d",bones,mapping ? 1 : 0,any ? 1 : 0); }
+    return any;
+}
+
+bool FirstPersonTrackedHandWorld(int hand,float out[3]) {
+    if(!g_active || !g_scenePoseValid || ControllerTrackingBlockedReason()) return false;
+    motiongun::Frame wrist{};motiongun::Basis controller{};
+    if(!TrackedControllerWrist(hand,wrist,controller)) return false;
+    out[0]=wrist.origin.x;out[1]=wrist.origin.y;out[2]=wrist.origin.z;
+    return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
 }
 
 bool FirstPersonBodyClearance(float out[4],uint64_t& mask) {

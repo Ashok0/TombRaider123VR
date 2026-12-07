@@ -60,6 +60,11 @@ bool FirstPersonShotgunSlide(float offset[4]);
 const float* FirstPersonNativeBodySkin();
 const float* FirstPersonBodySkin(uint32_t& visibleJoints);
 bool FirstPersonBodyClearance(float out[4],uint64_t& mask);
+// Wet sheen per HD palette slot (36) while Lara's own body draws.
+bool FirstPersonWetSkin(float out[36]);
+// World position of a tracked controller's grip (0 left, 1 right) while the
+// first-person body draws its hands from the controllers; false otherwise.
+bool FirstPersonTrackedHandWorld(int hand,float out[3]);
 bool FirstPersonTorsoMeasureInfo(float inverse[12],uint64_t& mask,bool& measured);
 bool FirstPersonTorsoBufferKnown(unsigned buffer);
 void FirstPersonTorsoMeasure(unsigned buffer,const float low[3],const float high[3],unsigned vertices);
