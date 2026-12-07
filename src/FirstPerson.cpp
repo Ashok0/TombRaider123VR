@@ -36,6 +36,7 @@
 #include "JumpLanding.h"
 #include "LandingDip.h"
 #include "JumpArmIK.h"
+#include "TraversalArmIK.h"
 #include "JumpBodyBlend.h"
 #include "BulletDecals.h"
 #include "SceneCamera.h"
@@ -399,6 +400,8 @@ float g_bodyRenderPalette[32*12]{}; // Eye-view IK; never feeds the simulation.
 float g_holsterSkinPalette[32*12]{},g_holsterRenderPalette[32*12]{}; // body pass, for holsters
 firstperson::ArmTwistState g_unarmedTwist[2]{};
 firstperson::JumpArmIK g_jumpArms[2];
+// Climbing release: hands blend from the grip back to the controllers.
+firstperson::TraversalArmIK g_traversalArms[2];
 motiongun::Vec g_handSkinCentre{};
 int g_firingHand = -1;
 int16_t g_firingBaseAim[2]{};
@@ -521,6 +524,7 @@ void ResetBodyFollower(bool preserveFit=false) {
     g_torsoClearance.Reset();
     if(!preserveFit) g_groundTorso.Reset();
     for(auto& arm:g_jumpArms) arm.Reset();
+    for(auto& arm:g_traversalArms) arm.Reset();
     g_mountCamera.Reset();g_gripEye.Reset();
     g_pistolRoll={};
     g_pistolArmPose.valid=false;
@@ -1092,7 +1096,8 @@ uint32_t FirstPersonBodyMask(const uint8_t* item) {
     const int state=*reinterpret_cast<const int16_t*>(item+off::item_anim_state);
     const auto mask=g_bodyVisibility.Update(item,AppFlag(drva::app_off::level),TurnTime(),
         locomotion::IsLedgeArmsOnlyState(state,BoundGame()),UseLandingCamera(item),
-        g_mountBodyTransition.active || g_torsoPose.recovering || g_mountCamera.active,
+        g_mountBodyTransition.active || g_torsoPose.recovering || g_mountCamera.active ||
+        g_traversalArms[0].current.releasing || g_traversalArms[1].current.releasing,
         CanFitAirborneBody(item) && (state==3 || state==9 || state==15 || state==28));
     return IsHandsOnlyBodyState(item) || firstperson::TraversalTransitionHandsOnly(state,BoundGame(),mask)
         ? firstperson::HandMeshBits : mask;
@@ -2752,6 +2757,7 @@ void UpdateLandingIKState(bool nativeLanding) {
     // tracking or discard standing height, body size or roomscale inference.
     g_bodyFollower.Reset();g_torsoPose.Reset();g_torsoClearance.Reset();g_groundGait.Reset();
     for(auto& arm:g_jumpArms) arm.Reset();
+    for(auto& arm:g_traversalArms) arm.Reset();
     g_pistolRoll={};g_pistolArmPose.valid=false;g_pistolArmSolveReady=false;
     g_pistolAnimation.Reset();
     g_bodyLanding=nativeLanding;
@@ -3123,6 +3129,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     }
     Frame reachReference[2][3]{};
     if(animatedSidearms) for(auto& arm:g_jumpArms) arm.Reset();
+    if(animatedSidearms) for(auto& arm:g_traversalArms) arm.Reset();
     // Authored arms travel to/from the holsters on the stabilized body.
     for(int hand=0;!animatedSidearms && hand<2;++hand) {
         const int first=hand ? 8 : 11;
@@ -3151,15 +3158,27 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
                 for(int i=0;i<3;++i) armBind[i]=native[first+i];
             }
         }
+        const Frame jumpReference{referenceYaw,Sub(eye,cameraOffset)};
+        const Frame authored[3]={native[first],native[first+1],native[first+2]};
         if(grip) {
-            const Frame authored[3]={native[first],native[first+1],native[first+2]};
             Frame solved[3]{};
             if(!firstperson::SolveGripArm(authored,posed[first].origin,pole,solved,true)) return false;
             for(int i=0;i<3;++i) posed[first+i]=solved[i];
+            // Remember the gripping wrist (eye-relative), so letting go blends
+            // back to the controller instead of snapping.
+            Frame gripWrist=solved[2];Vec gripPole=pole;
+            if(g_traversalArms[hand].Prepare(item,VR().PoseSerial(),TurnTime(),true,
+                jumpReference,authored,chain,gripWrist,gripPole))
+                g_traversalArms[hand].Finish(jumpReference,solved);
+            else g_traversalArms[hand].Reset();
             continue;
         }
-        const Frame jumpReference{referenceYaw,Sub(eye,cameraOffset)};
         if(!PrepareJumpArm(item,hand,jumpReference,chain)) return false;
+        const bool traversal=!MotionReady() && !FlareIKReady();
+        if(traversal) {
+            if(!g_traversalArms[hand].Prepare(item,VR().PoseSerial(),TurnTime(),false,
+                jumpReference,authored,chain,target,pole)) return false;
+        } else g_traversalArms[hand].Reset();
         if(!grip && MotionReady() && CurrentMotionWeapon()==1 &&
            !firstperson::PistolArmReference(posed[7],bind[7],armBind,pistolBodyScale,chain)) return false;
         for(int i=0;i<3;++i) reachReference[hand][i]=chain[i];
@@ -3170,6 +3189,10 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             g_pistolRoll.minConfidence[hand]=std::min(g_pistolRoll.minConfidence[hand],roll.confidence);
         }
         for(int i=0;i<3;++i) posed[first+i]=Multiply(changes[i],chain[i]);
+        if(traversal) {
+            const Frame solvedArm[3]={posed[first],posed[first+1],posed[first+2]};
+            g_traversalArms[hand].Finish(jumpReference,solvedArm);
+        }
     }
     BlendSidearmPose(item,posed);
     if(mainBody && landing && Cfg().firstPersonDriftLog) {
@@ -3371,7 +3394,9 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
         }
         for(auto& joint:chain) joint.origin=Add(joint.origin,{meshOffset.x,0,meshOffset.z});
         motiongun::Frame changes[3]{};
+        motiongun::Frame traversalReference{};
         const bool unarmedView=!shadow && !armed && !FlareIKReady();
+        const bool traversal=unarmedView && Cfg().firstPersonFullBodyIK;
         if(unarmedView) {
             const float scale=LiveWorldUnitsPerMetre();
             locomotion::Vec view{};VR().FirstPersonViewOffset(view.x,view.z);
@@ -3379,13 +3404,21 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
             const motiongun::Vec eye{float(g_scenePose.x_pos)+view.x,
                 float(g_scenePose.y_pos)+VR().FirstPersonVerticalOffset()*scale,float(g_scenePose.z_pos)+view.z};
             const auto cameraOffset=Sub(trackedOrigin,target.origin);
-            const motiongun::Frame jumpReference{firstperson::RotationMatrix(firstperson::AxisRotation({0,1,0},g_heading.base)),Sub(eye,cameraOffset)};
-            if(!PrepareJumpArm(item,hand,jumpReference,chain)) return false;
+            traversalReference={firstperson::RotationMatrix(firstperson::AxisRotation({0,1,0},g_heading.base)),Sub(eye,cameraOffset)};
+            if(!PrepareJumpArm(item,hand,traversalReference,chain)) return false;
         }
+        if(traversal) {
+            if(!g_traversalArms[hand].Prepare(item,VR().PoseSerial(),TurnTime(),false,
+                traversalReference,native,chain,target,pole)) return false;
+        } else if(!shadow) g_traversalArms[hand].Reset();
         reachCamera[hand]=Sub(trackedOrigin,target.origin);
         for(int i=0;i<3;++i) reachReference[hand][i]=chain[i];
         auto roll=bindReference[hand] ? PistolRollSeed(hand,item) : firstperson::ArmRollContinuity{};
         if (!firstperson::SolveConnectedTrackedArm(chain,target,pole,bind,changes,present[0],bindReference[hand] ? &roll : nullptr,Cfg().firstPersonArmLengthPercent)) return false;
+        if(traversal) {
+            const motiongun::Frame posedArm[3]={Multiply(changes[0],chain[0]),Multiply(changes[1],chain[1]),Multiply(changes[2],chain[2])};
+            g_traversalArms[hand].Finish(traversalReference,posedArm);
+        }
         if(bindReference[hand]) {
             g_pistolRoll.current[hand]=roll;
             g_pistolRoll.minConfidence[hand]=std::min(g_pistolRoll.minConfidence[hand],roll.confidence);
