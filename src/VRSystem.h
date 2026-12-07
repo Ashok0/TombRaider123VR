@@ -55,7 +55,11 @@ public:
     // Head translation is applied as a displacement FROM that point, so it does
     // not matter whether the runtime's origin is the floor, a seated zero, or
     // something left over from the last session.
-    void RecenterHead();
+    // measureHeight: take standing eye height from the head now. Otherwise the
+    // last measured standing height is kept (view toggles, resumes, level
+    // loads), so a capture in a stooped/tilted posture cannot shrink or
+    // enlarge Lara. Only verified-standing or explicit recenters measure.
+    void RecenterHead(bool measureHeight=false);
     void RecenterView();
     bool LevelHeadPose(vr::HmdMatrix34_t& out) const;
     Affine AnchoredEyeView(Eye eye,const vr::HmdMatrix34_t& anchor) const;
@@ -164,6 +168,8 @@ private:
     float  m_headPosRaw[3]    = { 0.0f, 0.0f, 0.0f };   // before the neutral
     float  m_neutralNeckToHead[2] = {}; // tracking-floor metres (right, forward)
     float  m_neutralEyeNeckY = 0;
+    float  m_standingNeutralY = 0;
+    bool   m_standingNeutralValid = false;
     bool   m_haveNeutral      = false;
     Affine m_eyeFromHead[2]   = { Affine::Identity(), Affine::Identity() };
     float  m_rawProj[2][4]    = {};                  // l, r, t, b per eye
@@ -175,7 +181,7 @@ private:
     // Eye height above the neck pivot with a level gaze (.08 m up, .12 m
     // forward model): the reference a System-button height calibration uses.
     static constexpr float kLevelEyeNeckY = .08f;
-    void CaptureLevelNeutral(const float raw[3]);
+    void CaptureLevelNeutral(const float raw[3],bool measureHeight=false);
     void HandleRuntimeEvent(const vr::VREvent_t& event);
     void ApplyRuntimeRecenter();
 

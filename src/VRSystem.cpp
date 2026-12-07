@@ -584,17 +584,21 @@ void VRSystem::RecenterView() {
 // controller, at Lara, at the loading screen -- would otherwise store a head
 // ~15 cm low as "standing", and looking up afterwards floats the camera above
 // Lara until the next calibration.
-void VRSystem::CaptureLevelNeutral(const float raw[3]) {
+void VRSystem::CaptureLevelNeutral(const float raw[3],bool measureHeight) {
     for (int i = 0; i < 3; ++i) m_headNeutral[i] = raw[i];
     const float eyeNeckY=.08f*m_rawHeadPose.m[1][1]-.12f*m_rawHeadPose.m[1][2];
     m_headNeutral[1]+=kLevelEyeNeckY-eyeNeckY;
     m_neutralEyeNeckY=kLevelEyeNeckY;
+    if(measureHeight) { m_standingNeutralY=m_headNeutral[1];m_standingNeutralValid=true; }
+    else if(m_standingNeutralValid) m_headNeutral[1]=m_standingNeutralY;
+    LogF("vr: head neutral y=%.3fm height %s",m_headNeutral[1],
+         measureHeight ? "measured" : m_standingNeutralValid ? "kept" : "provisional");
 }
 
-void VRSystem::RecenterHead() {
+void VRSystem::RecenterHead(bool measureHeight) {
     m_haveNeutral = m_poseValid;
     if (m_poseValid) {
-        CaptureLevelNeutral(m_headPosRaw);
+        CaptureLevelNeutral(m_headPosRaw,measureHeight);
         const auto pivot = locomotion::NeckToHead(HeadYawRadians(),
             std::clamp(Cfg().firstPersonRoomscaleNeckMetres, 0.0f, 0.4f));
         m_neutralNeckToHead[0] = pivot.x;
@@ -652,9 +656,12 @@ void VRSystem::ApplyRuntimeRecenter() {
         // The System button is the player's "calibrate me" request, so it
         // takes Lara's standing eye height from the head NOW, levelled like
         // every other capture (see CaptureLevelNeutral).
-        RecenterHead();
-        LogF("vr: runtime System origin rebased; standing height recalibrated, neutralY=%.3fm head drop=%.3fm",
+        RecenterHead(true);
+        LogF("vr: runtime System origin rebased; standing height estimated, neutralY=%.3fm head drop=%.3fm",
             m_headNeutral[1],FirstPersonHeightDrop());
+        // The press pose is usually bent over the controller; the levelled
+        // estimate cannot know how far. Measure again once standing upright.
+        FirstPersonRequestStandingCalibration("System button");
     } else {
         RecenterHead();
     }

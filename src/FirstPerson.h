@@ -36,6 +36,9 @@ void FirstPersonToggle();
 bool FirstPersonSwitchGrip(bool down,bool allowed);
 // Preserve world/body heading when the runtime resets its tracking origin.
 void FirstPersonTrackingOriginChanged(float yawCorrection);
+// Measure standing height/body size again once Lara stands still with the
+// player's head level (System button, stale height). Logs the reason.
+void FirstPersonRequestStandingCalibration(const char* why);
 
 // Drop the hook. Called from RemoveHooks.
 void FirstPersonShutdown();
