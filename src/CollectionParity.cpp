@@ -141,6 +141,19 @@ bool DrawBackground() {
     if(drawing || !SceneAvailable()) return false;
     {
         SceneScope scope;
+        // The inventory uses frame_frac as its own animation timer and keeps
+        // changing it, while the world behind is frozen between two simulation
+        // ticks. The scene camera (S_InitialisePolyList interpolates it with
+        // frame_frac) and everything drawn must use one fixed value, the
+        // current tick (256), as the native inventory's screen capture does
+        // (S_CopyScreenToBuffer). Otherwise Lara jitters mid-jump, or the
+        // camera shakes against the world. The inventory gets its timer back
+        // before the menu is drawn (SceneScope's re-initialisation runs after).
+        struct FracScope {
+            int32_t* frac;int32_t saved=0;
+            explicit FracScope(int32_t* f):frac(f) { if(frac) { saved=*frac;*frac=256; } }
+            ~FracScope() { if(frac) *frac=saved; }
+        } fracScope(layout->frameFrac ? Ptr<int32_t>(layout->frameFrac) : nullptr);
         // Initialize the gameplay camera and clear its target, without simulation.
         reinterpret_cast<void (__cdecl*)(int)>(base+build->initialize.address)(0);
         auto* rooms=*Ptr<uint8_t*>(layout->room);
