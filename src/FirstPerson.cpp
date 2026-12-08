@@ -517,6 +517,15 @@ firstperson::BodyFollowSettings BodyFollowSettings() {
     s.leanRadius=Cfg().firstPersonBodyLeanRadiusMetres;s.leanRelease=s.leanRadius*.6f;
     s.followSpeed=Cfg().firstPersonBodyFollowSpeedMetres;return s;
 }
+// Lara's size and eye reserve are measured from the standing eye height, so
+// they need the same level gaze as the height itself: looking down lowers the
+// eyes along the neck arc and would fit a taller Lara with the camera at her
+// chest.
+bool LevelGazeNow() {
+    vr::HmdMatrix34_t head{};
+    return VR().HeadPose(head) && std::fabs(head.m[1][2])<firstperson::kLevelGaze;
+}
+
 void ResetBodyFollower(bool preserveFit=false) {
     ResetControllerBodyAnchor();
     for(auto& reach:g_connectedWeaponReach) reach={};
@@ -2972,7 +2981,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             if(Cfg().firstPersonBodyScale==0 && (!g_bodySize.valid || g_bodySizeProvisional) && mainBody && state==2 &&
                !g_autoBodyCalibration.pending && !g_mountBodyTransition.active &&
                CanWalk(item) && !UseLandingCamera(item) && !g_stanceEye.transition &&
-               std::fabs(VR().FirstPersonHeightDrop())<.06f &&
+               LevelGazeNow() && std::fabs(VR().FirstPersonHeightDrop())<.06f &&
                fresh.Capture(native,anchorInPalette,
                    anchorInPalette.y+headDelta.y-VR().FirstPersonVerticalOffset()*scale,scale)) {
                 g_bodySize=fresh;g_bodySizeProvisional=false;
@@ -2982,7 +2991,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
             if(mainBody && Cfg().firstPersonBodyScale==0 && g_bodySize.valid && !g_bodySize.torsoFitted &&
                g_torsoSurface.valid && g_torsoSurface.owner==obj && state==2 && CanWalk(item) &&
                !UseLandingCamera(item) && !g_autoBodyCalibration.pending && !g_stanceEye.transition &&
-               std::fabs(VR().FirstPersonHeightDrop())<.06f &&
+               LevelGazeNow() && std::fabs(VR().FirstPersonHeightDrop())<.06f &&
                g_bodySize.FitTorso(native,g_torsoSurface.low,g_torsoSurface.high,
                    eye.y-cameraOffset.y-VR().FirstPersonVerticalOffset()*scale)) {
                 g_torsoPose.Reset();g_groundTorso.Reset();g_torsoClearance.Reset();
@@ -5385,11 +5394,27 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
                 // a second (runtime origin shift, player stood up) means that height
                 // is stale: measure it again from a verified standing pose.
                 static double highSince=-1;
-                const bool high=standing && std::fabs(head.m[1][2])<.35f &&
-                    VR().FirstPersonHeightDrop()<-.10f;
+                const bool levelGaze=std::fabs(head.m[1][2])<firstperson::kLevelGaze;
+                const bool high=standing && levelGaze && VR().FirstPersonHeightDrop()<-.10f;
                 if(!high) highSince=-1;
                 else if(highSince<0 || TurnTime()<highSince) highSince=TurnTime();
                 else if(TurnTime()-highSince>.5) { highSince=-1;calibrateNow=true;Log("firstperson: head 10cm+ above standing height (tracking origin drift?); recalibrating now"); }
+                // The mirror case: standing still, gaze level, yet the head sits a few
+                // cm below the stored standing height. That height was taken too high
+                // (a calibration while looking down over-corrects), and Lara's straight
+                // legs leave the camera sunk to her chest. Re-measure from this pose so
+                // the eye returns just above her neck. A real crouch is deeper than this
+                // band, and the head must hold still for a full second.
+                static double lowSince=-1;
+                static float lowSample=0;
+                const float lowDrop=VR().FirstPersonHeightDrop();
+                const bool low=standing && levelGaze && lowDrop>.035f && lowDrop<.15f && !g_autoBodyCalibration.pending;
+                if(!low) lowSince=-1;
+                else if(lowSince<0 || TurnTime()<lowSince || std::fabs(lowDrop-lowSample)>.02f) { lowSince=TurnTime();lowSample=lowDrop; }
+                else if(TurnTime()-lowSince>1.0) {
+                    lowSince=-1;calibrateNow=true;
+                    LogF("firstperson: level head %.1fcm below standing height while upright (calibrated looking down?); recalibrating now",lowDrop*100);
+                }
                 static double nextWaitLog=0;
                 if(!g_autoBodyCalibration.pending) nextWaitLog=TurnTime()+2;
                 else if(TurnTime()>=nextWaitLog) {

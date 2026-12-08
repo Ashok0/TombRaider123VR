@@ -589,6 +589,15 @@ void VRSystem::CaptureLevelNeutral(const float raw[3],bool measureHeight) {
     const float eyeNeckY=.08f*m_rawHeadPose.m[1][1]-.12f*m_rawHeadPose.m[1][2];
     m_headNeutral[1]+=kLevelEyeNeckY-eyeNeckY;
     m_neutralEyeNeckY=kLevelEyeNeckY;
+    // A height measured while looking down is never stored as standing
+    // (same ~10 degree gate as firstperson::kLevelGaze): keep the previous
+    // standing height, or this levelled estimate if there is none yet, and
+    // let the automatic calibration measure it from a level gaze instead.
+    const bool levelGaze=std::fabs(m_rawHeadPose.m[1][2])<.17f;
+    if(measureHeight && !levelGaze) {
+        measureHeight=false;
+        if(FirstPersonActive()) FirstPersonRequestStandingCalibration("height taken looking down");
+    }
     if(measureHeight) { m_standingNeutralY=m_headNeutral[1];m_standingNeutralValid=true; }
     else if(m_standingNeutralValid) m_headNeutral[1]=m_standingNeutralY;
     LogF("vr: head neutral y=%.3fm height %s",m_headNeutral[1],

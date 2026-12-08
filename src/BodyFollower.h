@@ -620,6 +620,9 @@ struct TorsoPoseFilter {
         return true;
     }
 };
+// Largest |forward.y| (sine of head pitch) treated as a level gaze for any
+// standing-height measurement.
+constexpr float kLevelGaze=.17f;
 struct AutoBodyCalibration {
     int level=-1,water=-1;
     bool pending=false,waiting=false;
@@ -637,7 +640,10 @@ struct AutoBodyCalibration {
         // Native STOP does not mean the player is upright. Taking a new
         // neutral during a downward inspection makes looking up add that
         // inspection's height loss to the camera permanently.
-        const bool levelHead=Length(forward)<.1f || std::fabs(forward.y)<.35f;
+        // About 10 degrees. The eye-to-neck levelling is only an estimate, and its
+        // error grows with pitch: even 20 degrees down stored a camera low enough
+        // to sit at Lara's chest. Height is only ever measured from a level gaze.
+        const bool levelHead=Length(forward)<.1f || std::fabs(forward.y)<kLevelGaze;
         if(!standing || !levelHead || !std::isfinite(now) || !Finite({IdentityBasis(),head}) ||
            !Finite({IdentityBasis(),forward})) { waiting=false;return false; }
         if(!waiting || now<since || Length(Sub(head,sample))>.025f) {
