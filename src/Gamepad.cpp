@@ -67,22 +67,6 @@ bool               g_viewToggleHeld = false;
 
 inventory::Session g_worldInventory;
 vr::HmdMatrix34_t g_inventoryAnchor{};
-bool g_armedMenuHold=false;
-void ApplyArmedMenu(XGamepad& pad) {
-    const bool down=(pad.wButtons&XB_BACK)!=0;
-    const auto* dll=GameDllBound();const auto base=GameDllBase();
-    if(!down || !dll || !base || !Cfg().enabled || !Cfg().gamepadEnabled || !VR().active() ||
-       InInventory() || InTitle() || InCutscene() || AppFlag(drva::app_off::photo_mode)) {
-        g_armedMenuHold=false;return;
-    }
-    const int status=*reinterpret_cast<const int16_t*>(base+dll->lara+2);
-    const int gun=*reinterpret_cast<const int16_t*>(base+dll->lara+4);
-    const int lastGun=dll->module[4]==L'1' ? 4 : dll->module[4]==L'2' ? 7 : 8;
-    g_armedMenuHold=g_armedMenuHold || (gun>=1 && gun<=lastGun && status>=2 && status<=4);
-    // TR1-3 have no selectable ammunition variants. Match the collection's
-    // armed-X behavior by consuming the whole press, including holster end.
-    if(g_armedMenuHold) { pad.wButtons&=uint16_t(~XB_BACK);g_worldInventory.pending=false; }
-}
 bool WorldInventoryAllowed() {
     const int game=CurrentGame();
     return Cfg().enabled && Cfg().gamepadEnabled && Cfg().worldInventory &&
@@ -98,7 +82,7 @@ bool ApplyWorldInventory(XGamepad& pad,bool& shifted) {
     if(g_worldInventory.Update(in,WorldInventoryAllowed(),InInventory(),CurrentGame(),
         GetTickCount64(),Cfg().dpadShiftDeadzone,owned)) {
         VR().LevelHeadPose(g_inventoryAnchor);
-        Log("inventory: unarmed X prepared level eye-height anchor with horizontal facing");
+        Log("inventory: X prepared level eye-height anchor with horizontal facing");
     }
     if(owned) {
         pad.wButtons=in.buttons;
@@ -284,7 +268,6 @@ uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
         }
     }
 
-    ApplyArmedMenu(mine.Gamepad);
     const bool inventoryOwned=ApplyWorldInventory(mine.Gamepad,shifted);
     if(inventoryOwned) { *state=mine;return ERROR_SUCCESS; }
 
@@ -480,7 +463,6 @@ void GamepadShutdown() {
     g_original = nullptr;
     g_installed = false;
     g_viewToggleHeld = false;
-    g_armedMenuHold=false;
     g_worldInventory.Reset();
 }
 
