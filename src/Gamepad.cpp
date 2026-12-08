@@ -155,8 +155,8 @@ void BuildState(XState& out, bool& shifted, bool gameplay, bool& gripAction) {
     // inventory, where a diagonal reads as two navigation events and moves the
     // selection twice for one flick.
     //
-    // A plain R3 click -- held with the stick centred -- still emits
-    // RIGHT_THUMB exactly as before, so whatever the game binds it to survives.
+    // A plain R3 click -- held with the stick centred -- emits RIGHT_THUMB,
+    // which Detour_XInputGetState strips in gameplay (native Look mode).
     const bool photoChord = L.stickClick && R.stickClick;
     const unsigned holsterGrips=FirstPersonHolsterGrips(L.grip>.5f,R.grip>.5f,L.valid,R.valid,
         gameplay && !photoChord && !L.btnUpper);
@@ -280,6 +280,13 @@ uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
         mine.Gamepad.sThumbLX = mine.Gamepad.sThumbLY = 0;
         mine.Gamepad.sThumbRX = mine.Gamepad.sThumbRY = 0;
         shifted = false;
+    }
+    // R3 on its own is the native Look mode: it freezes Lara in place and
+    // swings the flat-screen camera, which is useless in VR (the headset is
+    // the look) and reads as the game locking up. In gameplay R3 only reaches
+    // the game as part of the Photo Mode chord; menus still get it.
+    else if (gameplay) {
+        mine.Gamepad.wButtons &= static_cast<uint16_t>(~XB_RIGHT_THUMB);
     }
 
     // Y+LT switches the complete first-person package on its rising edge.

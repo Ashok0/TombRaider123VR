@@ -521,9 +521,9 @@ struct Config {
     // this game is held WHILE running forward -- so "hold L3, push the stick
     // forward" is already a gesture in play, and reusing it for D-pad up would
     // mean choosing between them. R3 is the only spare input on the pad: it
-    // emitted RIGHT_THUMB and nothing else. A plain R3 click still emits
-    // RIGHT_THUMB, so nothing that relied on it is lost -- the D-pad only
-    // appears once the left stick is actually deflected.
+    // emitted RIGHT_THUMB and nothing else. A plain R3 click reaches the game
+    // only in menus (gameplay blocks native Look mode, see Gamepad.cpp); the
+    // D-pad only appears once the left stick is actually deflected.
     bool  dpadShift        = true;
 
     // How far the left stick must travel before a shifted press registers.
