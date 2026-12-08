@@ -17,7 +17,7 @@ root = Path(__file__).resolve().parents[1]
 game = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(
     r'C:/Program Files (x86)/Steam/steamapps/common/Tomb Raider I-III Remastered')
 src = (root / 'src/HeadAudio.cpp').read_text()
-rows = [(int(a, 16), int(b, 16)) for a, b in re.findall(r'\{(0x6[0-9A-F]+),(0x[0-9A-F]+)\}', src)]
+rows = [(int(a, 16), int(b, 16)) for a, b in re.findall(r'\{(0x6[0-9A-F]+),(0x[0-9A-F]+)[,}]', src)]
 assert len(rows) == 9, rows
 dll_src = (root / 'src/GameDll.cpp').read_text()
 cams = {int(m.group(1), 16): int(m.group(2), 16) for m in re.finditer(
@@ -52,3 +52,27 @@ for stamp, rva in rows:
     checked += 1
     print(f'PASS: {path} (0x{stamp:08X}): SoundEffect 0x{rva:X} is the only mike_pos/actual_angle user')
 assert checked, 'no DLLs checked'
+
+# S_SoundPlay / StopSoundEffect / LaSlot columns.
+full = [tuple(int(v, 16) for v in m) for m in re.findall(
+    r'\{(0x6[0-9A-F]+),(0x[0-9A-F]+),(0x[0-9A-F]+),(0x[0-9A-F]+),(0x[0-9A-F]+)\}', src)]
+assert len(full) == 9, full
+for stamp, se, play, stop, laslot in full:
+    if stamp not in images: continue
+    path, pe = images[stamp]; img = pe.get_memory_mapped_image()
+    calls = {}
+    for i in md.disasm(img[se:se + 0xA19], se):
+        if i.mnemonic == 'call' and i.operands and i.operands[0].type == 2:
+            calls[i.operands[0].imm] = calls.get(i.operands[0].imm, 0) + 1
+    assert calls.get(play) == 2, (path, 'S_SoundPlay', hex(play))
+    assert img[play:play+5].hex() == '48895c2408', (path, 'S_SoundPlay prologue')
+    assert img[stop:stop+6].hex() == '40564883ec20', (path, 'StopSoundEffect prologue')
+    txt = ' '.join(f'{i.mnemonic} {i.op_str}' for i in md.disasm(img[stop:stop + 0x90], stop))
+    assert '0x268' in txt and 'cmp edi, 0x20' in txt, (path, 'StopSoundEffect body')
+    assert laslot.to_bytes(4, 'little') in img[se:se + 0xA19], (path, 'LaSlot not used by SoundEffect')
+    if path.parent.name == 'PDB':
+        out = subprocess.run([sys.executable, str(root/'tools/pdbdump.py'), str(path), 'S'],
+                             capture_output=True, text=True).stdout
+        names = {int(l.split()[0], 16): l.split()[-1] for l in out.splitlines() if l.startswith('0x')}
+        assert names.get(play) == 'S_SoundPlay' and names.get(stop) == 'StopSoundEffect' and names.get(laslot) == 'LaSlot', (path, names.get(play), names.get(stop), names.get(laslot))
+    print(f'PASS: {path} (0x{stamp:08X}): S_SoundPlay 0x{play:X}, StopSoundEffect 0x{stop:X}, LaSlot 0x{laslot:X}')

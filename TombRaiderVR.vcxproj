@@ -149,6 +149,9 @@
     <ClCompile Include="src\VRSystem.cpp" />
     <ClCompile Include="src\VideoPanel.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="src\TombRaiderVR.rc" />
+  </ItemGroup>
 
   <ItemGroup>
     <ClInclude Include="src\Callsite.h" />
