@@ -383,6 +383,11 @@ FirstPersonMotionGuns=1
 ; Shotgun: Lara holds the forend with her left hand. After each shot, push the
 ; left controller briefly forward to pump before the right trigger fires again.
 FirstPersonShotgunPump=1
+; M16, MP5, grenade launcher, rocket launcher and harpoon gun fire from the
+; drawn muzzle along the drawn barrel, without target assist.
+; TR3 MP5: bring the scope's eyepiece to your eye to look through a 3x lens
+; that shows the crosshair at the point of impact, bullet holes included.
+FirstPersonRifleScope=1
 FirstPersonMotionGunGripForwardMetres=0.1778
 FirstPersonMotionGunRaiseMetres=-0.06985
 FirstPersonMotionGunRightMetres=0

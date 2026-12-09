@@ -41,6 +41,7 @@
 #include "BulletDecals.h"
 #include "SceneCamera.h"
 #include "HeadAudio.h"
+#include "HeavyWeaponMesh.h"
 
 #include <windows.h>
 #include <intrin.h>
@@ -423,6 +424,21 @@ struct ShotgunBinding {
     motiongun::Vec travel{};     // full slide travel toward the receiver, right wrist space
     uint64_t since=0;            // pose serial of first capture; applies from the next frame
 } g_shotgunBinding;
+// Muzzle and bore of the drawn two-handed weapon in tracked right-wrist
+// space (HeavyWeaponMesh.h through the wrist's inverse bind), captured from
+// the right-hand draw. BuildGunPose fires along it.
+struct HeavyAimBinding {
+    const uint8_t* item=nullptr;
+    uint64_t base=0;
+    int game=-1,weapon=0,level=-1;
+    motiongun::Vec origin{},direction{};
+    // TR3 MP5 only: rear eyepiece centre, scope axis and eyepiece radius.
+    bool scope=false;
+    motiongun::Vec scopeOrigin{},scopeAxis{};
+    float scopeRadius=0;
+} g_heavyAim[2]; // [hand]: 0 left, 1 right
+// The right/left wrist frame as drawn this frame, in world (aim diagnostics).
+struct DrawnWristWorld { bool valid=false; uint64_t serial=0; motiongun::Frame frame{}; } g_drawnWristWorld[2];
 uint64_t g_shotgunSlideSerial=0;
 uint64_t g_shotgunGripSerial=0; // pose serial whose left wrist is the shotgun forend grip
 double g_shotgunLastShot=-10;
@@ -1997,6 +2013,7 @@ struct GunPose {
     motiongun::Basis basis{};
     motiongun::Vec hand{}, nativeHand{}, muzzle{}, direction{};
     int16_t yaw=0, pitch=0;
+    bool meshAligned=false; // muzzle/direction are the drawn barrel's (HeavyWeaponMesh.h)
 };
 
 bool TrackedControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& controller,motiongun::Vec* gripLocal) {
@@ -2179,6 +2196,16 @@ bool BuildGunPose(int hand, GunPose& out) {
     out.muzzle=motiongun::Add(out.hand,motiongun::Transform(
         out.basis,motiongun::MuzzleLocal(gun,hand,g_boundDll->module[4]-L'1')));
     out.direction={controller.r[0][2],controller.r[1][2],controller.r[2][2]};
+    // Two-handed weapons fire from the drawn muzzle along the drawn bore,
+    // which their meshes tilt away from wrist +Y (see HeavyWeaponMesh.h).
+    const auto& heavy=g_heavyAim[hand];
+    if (heavy.item==item && heavy.base==g_boundBase &&
+        heavy.game==int(g_boundDll->module[4]-L'1') && heavy.weapon==gun &&
+        heavy.level==AppFlag(drva::app_off::level)) {
+        out.muzzle=motiongun::Transform(motiongun::Frame{out.basis,out.hand},heavy.origin);
+        out.direction=motiongun::Transform(out.basis,heavy.direction);
+        out.meshAligned=true;
+    }
     float yaw=0,pitch=0;
     if (!motiongun::DirectionAngles(out.direction,yaw,pitch)) return rejected("invalid-barrel-direction");
     out.yaw=locomotion::Angle(yaw);
@@ -3571,6 +3598,58 @@ bool ApplyLadderTorsoClearance(uint8_t* item,float* joints,int count) {
     return true;
 }
 
+// The corrected wrist palette is desired*inverseBind, so a mesh point p is
+// drawn at desired*(inverseBind*p): inverseBind*p is that point in tracked
+// wrist space, the frame BuildGunPose rebuilds for every shot.
+void CaptureHeavyWeaponAim(const uint8_t* item,const motiongun::Frame& inverseBind,int hand) {
+    const int game=int(g_boundDll->module[4]-L'1'),weapon=CurrentMotionWeapon();
+    auto& aim=g_heavyAim[hand];
+    const auto* model=heavyweapon::Find(game,weapon,hand);
+    if (!model) { aim.item=nullptr; return; }
+    const auto origin=motiongun::Transform(inverseBind,model->front);
+    auto direction=motiongun::Transform(inverseBind.basis,model->axis);
+    const float length=std::sqrt(motiongun::Dot(direction,direction));
+    const float reach=std::sqrt(motiongun::Dot(origin,origin));
+    // The bore must still point roughly along wrist +Y (the mesh tilts it
+    // 4-15 degrees) and the muzzle must be within arm's length of the wrist.
+    // Anything else means an unexpected bind; keep the generic wrist aim.
+    const bool plausible=std::isfinite(length) && length>1e-4f &&
+        direction.y/length>.866f && std::isfinite(reach) && reach<1024.f;
+    static int rejectedWeapon=-1;
+    if (!plausible) {
+        if (rejectedWeapon!=(game*16+weapon)*2+hand) {
+            rejectedWeapon=(game*16+weapon)*2+hand;
+            LogF("firstperson: %s (hand %d) bore rejected (dir %.3f,%.3f,%.3f reach %.0f); firing along wrist forward",
+                 model->name,hand,direction.x,direction.y,direction.z,reach);
+        }
+        aim.item=nullptr;
+        return;
+    }
+    direction=motiongun::Scale(direction,1.f/length);
+    const int level=AppFlag(drva::app_off::level);
+    const bool same=aim.item==item && aim.base==g_boundBase &&
+        aim.game==game && aim.weapon==weapon && aim.level==level;
+    if (!same)
+        LogF("firstperson: %s (hand %d) fires along its drawn barrel: muzzle %.0f,%.0f,%.0f, bore %.1f deg up %.1f deg right of wrist forward",
+             model->name,hand,origin.x,origin.y,origin.z,
+             std::atan2(direction.z,direction.y)*57.2958f,std::atan2(direction.x,direction.y)*57.2958f);
+    HeavyAimBinding binding{item,g_boundBase,game,weapon,level,origin,direction};
+    if (game==2 && weapon==5 && hand==1) {
+        const auto& s=heavyweapon::mp5Scope;
+        const auto axis=motiongun::Transform(inverseBind.basis,motiongun::Sub(s.objective,s.eyepiece));
+        const auto unit=motiongun::Transform(inverseBind.basis,model->axis); // |unit| = bind scale
+        const float axisLength=std::sqrt(motiongun::Dot(axis,axis));
+        const float scale=std::sqrt(motiongun::Dot(unit,unit));
+        if (std::isfinite(axisLength) && axisLength>1e-4f && std::isfinite(scale) && scale>1e-4f) {
+            binding.scope=true;
+            binding.scopeOrigin=motiongun::Transform(inverseBind,s.eyepiece);
+            binding.scopeAxis=motiongun::Scale(axis,1.f/axisLength);
+            binding.scopeRadius=s.radius*scale;
+        }
+    }
+    aim=binding;
+}
+
 void __cdecl Detour_GetJoints(uint8_t* item) {
     g_renderWrist=-1;
     g_bodySkinReady=false;
@@ -3761,6 +3840,12 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
     }
     const int pass=g_boundDll->renderPass ? *Ptr<int32_t>(g_boundDll->renderPass) : 0;
     if(!unarmed && PistolBodyPoseMatches(item,pass)) desired=g_pistolArmPose.joint[g_renderArm ? 2 : 5];
+    if(!unarmed && g_boundDll->w2vMatrix && !FirstPersonShadowPass()) {
+        const auto* w=Ptr<int32_t>(g_boundDll->w2vMatrix);
+        if(w[0] || w[5] || w[10])
+            g_drawnWristWorld[g_renderArm]={true,VR().PoseSerial(),{desired.basis,
+                motiongun::Add(desired.origin,{float(w[3]),float(w[7]),float(w[11])})}};
+    }
     if (!motiongun::PaletteCorrection(palette,inverseBind,desired,correction)) {
         g_motionPoseFailure[g_renderArm]="palette-correction-invalid"; return;
     }
@@ -3774,6 +3859,7 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
     std::memcpy(g_handSkinPalette,joints,sizeof(g_handSkinPalette));
     g_handSkinCentre=desired.origin;
     g_renderWrist=pivot;
+    if (!unarmed) CaptureHeavyWeaponAim(item,inverseBind,g_renderArm);
     ++g_motionCorrections[g_renderArm];
     g_motionPoseFailure[g_renderArm]="corrected";
     if (!g_loggedMotion) {
@@ -3887,6 +3973,9 @@ uint8_t* SelectGunTarget(const GunPose& gun, motiongun::Vec& ray) {
         }
     }
     if (direct) return direct; // Direct barrel hits take priority over assistance.
+    // As in TR4/5, a weapon zeroed to its drawn barrel is never steered: the
+    // shot goes where the barrel (and the scope) points.
+    if (gun.meshAligned) return nullptr;
     if (assisted) ray=assistRay;
     return assisted;
 }
@@ -3908,6 +3997,45 @@ struct GunHapticScope {
             if(fired&(1<<hand)) RecordGunShotHaptic(hand);
     }
 };
+
+// Aim diagnostics: where each traced shot went relative to the player's eye,
+// gaze and the drawn gun, so a sights-vs-impact error can be measured from the
+// log instead of guessed. Read-only; changes no shot.
+struct AimCheckShot {
+    bool valid=false; double time=0; int hand=-1,weapon=0;
+    motiongun::Vec eye{},gaze{},muzzle{},ray{};
+} g_aimCheck;
+float ElevationDegrees(motiongun::Vec v) {
+    return std::atan2(-v.y,std::hypot(v.x,v.z))*57.2958f;
+}
+void RecordAimCheckShot(int hand,int weapon,const GunPose& gun,motiongun::Vec ray) {
+    using namespace motiongun;
+    vr::HmdMatrix34_t head{};
+    if (!VR().HeadPose(head)) { g_aimCheck.valid=false; return; }
+    const float units=LiveWorldUnitsPerMetre();
+    locomotion::Vec view{};VR().FirstPersonViewOffset(view.x,view.z);
+    view=locomotion::Rotate(view,g_heading.base)*units;
+    const Vec eye{g_scenePose.x_pos+view.x,g_scenePose.y_pos+VR().FirstPersonVerticalOffset()*units,g_scenePose.z_pos+view.z};
+    const Basis h=ControllerBasis(head.m,g_heading.base);
+    const Vec gaze{h.r[0][2],h.r[1][2],h.r[2][2]};
+    g_aimCheck={true,TurnTime(),hand,weapon,eye,gaze,gun.muzzle,ray};
+    const Vec toMuzzle=Sub(gun.muzzle,eye);
+    // Drawn wrist (what the player sees) against the wrist this shot used.
+    char drawn[160]="drawn wrist unavailable";
+    const auto& d=g_drawnWristWorld[hand];
+    if (d.valid && VR().PoseSerial()-d.serial<=2) {
+        const Vec off=Scale(Sub(d.frame.origin,gun.hand),100.f/units);
+        const Vec drawnY{d.frame.basis.r[0][1],d.frame.basis.r[1][1],d.frame.basis.r[2][1]};
+        const Vec shotY{gun.basis.r[0][1],gun.basis.r[1][1],gun.basis.r[2][1]};
+        sprintf_s(drawn,"drawn-wrist offset (%.1f,%.1f,%.1f)cm, barrel elevation drawn %.2f vs pose %.2f deg",
+                  off.x,off.y,off.z,ElevationDegrees(drawnY),ElevationDegrees(shotY));
+    }
+    LogF("aimcheck: shot hand=%d weapon=%d mesh=%d elevation shot %.2f eye-over-muzzle %.2f deg; "
+         "muzzle %.1fcm below eye, %.1fcm ahead; %s",
+         hand,weapon,int(gun.meshAligned),ElevationDegrees(ray),ElevationDegrees(toMuzzle),
+         toMuzzle.y*100/units,
+         std::hypot(toMuzzle.x,toMuzzle.z)*100/units,drawn);
+}
 
 int32_t FireWeaponForCaller(uint64_t caller,int32_t weapon,void* target,void* extra,
                             const int16_t* aim) {
@@ -3934,6 +4062,7 @@ int32_t FireWeaponForCaller(uint64_t caller,int32_t weapon,void* target,void* ex
         static_cast<uint8_t*>(target)+off::item_hit_points) : 0;
     float yaw=0,pitch=0;
     if (!motiongun::DirectionAngles(ray,yaw,pitch)) return 0;
+    if (trace) RecordAimCheckShot(hand,weapon,gun,ray);
     g_firingPose={};
     g_firingPose.x_pos=int32_t(std::lround(gun.muzzle.x));
     g_firingPose.y_pos=int32_t(std::lround(gun.muzzle.y));
@@ -4029,6 +4158,27 @@ int32_t __cdecl Detour_GetTargetOnLOS(ShotVector* source,ShotVector* dest,
         dest->y=int32_t(std::lround(endpoint.y));
         dest->z=int32_t(std::lround(endpoint.z));
     }
+    // TR3 only: GetTargetOnLOS places the wall ricochet (sparks, and so the
+    // bullet hole) at the LOS end point's x/z but takes its HEIGHT from the
+    // last argument, which FireWeapon fills with Lara's animated right-wrist
+    // y (GetJointAbsPosition joint 10). With the tracked muzzle that wrist is
+    // not the gun, so every impact sat at her native hand height: about a
+    // foot above the sights when aiming down. Give it the real end height,
+    // pulled back 1/32 toward the muzzle exactly as it does x and z (and as
+    // TR1/TR2 do for y).
+    if (g_boundDll->module[4]==L'3' && g_boundDll->los) {
+        ShotVector start=*source,end=*dest;
+        using Fn_LOS=int32_t (__cdecl*)(ShotVector*,ShotVector*);
+        reinterpret_cast<Fn_LOS>(g_boundBase+g_boundDll->los)(&start,&end);
+        const int32_t native=mode;
+        mode=end.y-((end.y-source->y)>>5);
+        static bool logged=false;
+        if (!logged) {
+            logged=true;
+            LogF("firstperson: TR3 impact height taken from the muzzle ray (%d) instead of Lara's native wrist (%d)",
+                 mode,native);
+        }
+    }
     BulletDecalShotSource(source->x,source->y,source->z);
     return original(source,dest,flags,mode);
 }
@@ -4038,7 +4188,33 @@ int32_t __cdecl Detour_GetTargetOnLOS(ShotVector* source,ShotVector* dest,
 // effects and collision remain owned by the game. Retarget only that newly
 // allocated missile, using the same tracked barrel and narrow native target
 // assist as hitscan shots.
-void RetargetProjectile(int16_t index,int weapon,int object,const GunPose& gun) {
+// What an item slot held before a native spawner reused it: its object and
+// the angles its mesh matrices (+0x820, see RetargetProjectile) were built at.
+struct ProjectileSlot { int16_t object=-1; int16_t x_rot=0,y_rot=0,z_rot=0; };
+ProjectileSlot SnapshotProjectileSlot(int16_t index) {
+    ProjectileSlot slot{};
+    auto* items=*Ptr<uint8_t*>(g_boundDll->items);
+    if (!items || index<0) return slot;
+    const auto* m=items+size_t(index)*3664;
+    const auto& p=*reinterpret_cast<const PHD_3DPOS*>(m+off::item_pos);
+    slot={*reinterpret_cast<const int16_t*>(m+off::item_object_number),p.x_rot,p.y_rot,p.z_rot};
+    return slot;
+}
+
+// Item rotation as phd_RotYXZ builds it (M = Ry*Rx*Rz; local +Z is forward).
+void ItemRotation(int16_t x,int16_t y,int16_t z,double r[3][3]) {
+    const double k=6.283185307179586/65536.0;
+    const double cx=std::cos(x*k),sx=std::sin(x*k),cy=std::cos(y*k),sy=std::sin(y*k),
+                 cz=std::cos(z*k),sz=std::sin(z*k);
+    const double ry[3][3]={{cy,0,sy},{0,1,0},{-sy,0,cy}};
+    const double rx[3][3]={{1,0,0},{0,cx,-sx},{0,sx,cx}};
+    const double rz[3][3]={{cz,-sz,0},{sz,cz,0},{0,0,1}};
+    double t[3][3]{};
+    for (int i=0;i<3;++i) for (int j=0;j<3;++j) for (int n=0;n<3;++n) t[i][j]+=ry[i][n]*rx[n][j];
+    for (int i=0;i<3;++i) for (int j=0;j<3;++j) { r[i][j]=0; for (int n=0;n<3;++n) r[i][j]+=t[i][n]*rz[n][j]; }
+}
+
+void RetargetProjectile(int16_t index,int weapon,int object,const GunPose& gun,const ProjectileSlot& before) {
     if (*Ptr<int16_t>(g_boundDll->nextItemFree)==index) return;
     auto* items=*Ptr<uint8_t*>(g_boundDll->items);
     if (!items) return;
@@ -4047,20 +4223,30 @@ void RetargetProjectile(int16_t index,int weapon,int object,const GunPose& gun) 
         return;
     RecordGunShotHaptic(1); // The native weapon really allocated its projectile.
     HeadAudioShot(gun.muzzle.x,gun.muzzle.y,gun.muzzle.z);
+    // TR3's HD harpoon bolt is modelled with its origin at the tip: the shaft
+    // trails ~176 units behind the item position (its mesh matrix translation
+    // is -176 along the flight axis; TR2's bolt is centred). FireHarpoon
+    // therefore spawns it 373 units along the wrist, ~100 past the barrel
+    // tip, so the shaft starts inside the barrel. Launching from the drawn
+    // muzzle itself drew the shaft back through the gun and out behind it.
+    motiongun::Vec start=gun.muzzle;
+    if (weapon==8 && g_boundDll->module[4]==L'3')
+        start=motiongun::Add(start,motiongun::Scale(gun.direction,104.f));
     int16_t room=*reinterpret_cast<int16_t*>(missile+off::item_room_number);
     const int16_t oldRoom=room;
     using Fn_GetFloor=void* (__cdecl*)(int32_t,int32_t,int32_t,int16_t*);
     reinterpret_cast<Fn_GetFloor>(g_boundBase+g_boundDll->getFloor)(
-        int32_t(std::lround(gun.muzzle.x)),
-        int32_t(std::lround(gun.muzzle.y)),
-        int32_t(std::lround(gun.muzzle.z)),&room);
+        int32_t(std::lround(start.x)),
+        int32_t(std::lround(start.y)),
+        int32_t(std::lround(start.z)),&room);
     if (room<0 || room>=*Ptr<int16_t>(g_boundDll->numberRooms)) return;
     motiongun::Vec ray=gun.direction;
     auto* target=*Ptr<uint8_t*>(g_boundDll->lara+off::lara_target);
-    if (target && *reinterpret_cast<int16_t*>(target+off::item_hit_points)>0) {
+    // A projectile zeroed to the drawn barrel flies straight out of it.
+    if (!gun.meshAligned && target && *reinterpret_cast<int16_t*>(target+off::item_hit_points)>0) {
         const auto& p=*reinterpret_cast<const PHD_3DPOS*>(target+off::item_pos);
         motiongun::Vec assisted{};
-        if (motiongun::AssistedDirection(gun.muzzle,ray,
+        if (motiongun::AssistedDirection(start,ray,
                 {float(p.x_pos),float(p.y_pos-256),float(p.z_pos)},assisted,
                 Cfg().firstPersonAutoAimDegrees))
             ray=assisted;
@@ -4068,27 +4254,80 @@ void RetargetProjectile(int16_t index,int weapon,int object,const GunPose& gun) 
     const float flat=std::hypot(ray.x,ray.z);
     if (!std::isfinite(flat) || flat<0.01f) return;
     auto& pos=*reinterpret_cast<PHD_3DPOS*>(missile+off::item_pos);
-    pos.x_pos=int32_t(std::lround(gun.muzzle.x));
-    pos.y_pos=int32_t(std::lround(gun.muzzle.y));
-    pos.z_pos=int32_t(std::lround(gun.muzzle.z));
+    pos.x_pos=int32_t(std::lround(start.x));
+    pos.y_pos=int32_t(std::lround(start.y));
+    pos.z_pos=int32_t(std::lround(start.z));
     pos.y_rot=locomotion::Angle(std::atan2(ray.x,ray.z));
     pos.x_rot=locomotion::Angle(std::atan2(-ray.y,flat));
     std::memcpy(missile+off::item_pos_prev,&pos,sizeof(pos));
     if ((weapon==7 && g_boundDll->module[4]==L'2') ||
         (weapon==8 && g_boundDll->module[4]==L'3')) {
-        // FireHarpoon derives these two velocities from its launch pitch.
+        // FireHarpoon derives these two velocities from its launch pitch:
+        // speed*cos and -speed*sin, speed 150 in TR2 but 256 in TR3
+        // (tomb3 0x637CC/0x6377C shl 8). The bolt steers by pos.y_rot.
+        const float speed=g_boundDll->module[4]==L'3' ? 256.f : 150.f;
         *reinterpret_cast<int16_t*>(missile+off::item_speed)=
-            int16_t(std::lround(150*flat));
+            int16_t(std::lround(speed*flat));
         *reinterpret_cast<int16_t*>(missile+36)=
-            int16_t(std::lround(150*ray.y));
+            int16_t(std::lround(speed*ray.y));
     } else if (weapon==7 && g_boundDll->module[4]==L'3') {
         // Grenade uses native speed 128 and derives vertical speed from pitch.
         *reinterpret_cast<int16_t*>(missile+36)=
             int16_t(std::lround(128*ray.y));
+        // pos.x_rot/y_rot only tumble the TR3 grenade: FireGrenade copies its
+        // launch pitch and heading into current/goal_anim_state (+0x12/+0x14,
+        // tomb3 0x65516/0x6551D) and GrenadeControl moves along goal_anim_state
+        // (0x6573E). Left alone, it flew along Lara's native aim, off to the
+        // side of the drawn barrel.
+        *reinterpret_cast<int16_t*>(missile+0x12)=pos.x_rot;
+        *reinterpret_cast<int16_t*>(missile+0x14)=pos.y_rot;
     }
     if (room!=oldRoom)
         reinterpret_cast<void (__cdecl*)(int16_t,int16_t)>(
             g_boundBase+g_boundDll->itemNewRoom)(index,room);
+    // The remaster draws an item's meshes blended from last tick's matrices
+    // (+0x1f0) to this tick's (+0x820): 33 3x4 fixed-point matrices, the item
+    // rotation times each mesh's local transform, rebuilt from the item angles
+    // only when the game next processes it (tomb2 0x18430). A spawner without
+    // an object +0x30 routine leaves both sets as the slot's previous occupant
+    // drew them, so a new bolt was drawn at the old bolt's angle and then
+    // swung round to ours: harpoons seeming to fly out of the back or side of
+    // the gun, or into it. Rebuild them for the launch pose now.
+    auto* matrices=reinterpret_cast<int32_t*>(missile+0x820);
+    bool rebuilt=false;
+    const char* how="cleared";
+    if (g_boundDll->objects) {
+        auto* info=reinterpret_cast<uint8_t*>(g_boundBase+g_boundDll->objects)+size_t(object)*0x900;
+        const auto rebuild=*reinterpret_cast<void (__cdecl**)(uint8_t*)>(info+0x30);
+        if (rebuild) { rebuild(missile); rebuilt=true; how="rebuilt natively"; }
+    }
+    if (!rebuilt && before.object==object) {
+        // Same object, so the same meshes: turn the old matrices from the
+        // previous occupant's angles to the launch angles (Q = Rnew * Rold^T).
+        double rOld[3][3],rNew[3][3],q[3][3]{};
+        ItemRotation(before.x_rot,before.y_rot,before.z_rot,rOld);
+        ItemRotation(pos.x_rot,pos.y_rot,pos.z_rot,rNew);
+        for (int i=0;i<3;++i) for (int j=0;j<3;++j) for (int n=0;n<3;++n) q[i][j]+=rNew[i][n]*rOld[j][n];
+        for (int m=0;m<33;++m) {
+            int32_t* mx=matrices+m*12;
+            double out[3][4]{};
+            for (int i=0;i<3;++i) for (int c=0;c<4;++c) for (int n=0;n<3;++n) out[i][c]+=q[i][n]*mx[n*4+c];
+            for (int i=0;i<3;++i) for (int c=0;c<4;++c) mx[i*4+c]=int32_t(std::lround(out[i][c]));
+        }
+        rebuilt=true;
+        how="turned to the launch pose";
+    }
+    // Anything else would draw another object's meshes: draw nothing until
+    // the game rebuilds them (a zero matrix collapses the mesh to a point).
+    if (!rebuilt) std::memset(matrices,0,0x630);
+    std::memcpy(missile+0x1f0,missile+0x820,0x630);
+    static int logged=0;
+    if (logged<8) {
+        ++logged;
+        LogF("firstperson: projectile %d (object %d) launch matrices %s (slot held object %d at y_rot %d)",
+             weapon,object,how,
+             before.object,before.y_rot);
+    }
 }
 
 void FireProjectile(hook::InlineHook& hook,int weapon,int object) {
@@ -4101,8 +4340,9 @@ void FireProjectile(hook::InlineHook& hook,int weapon,int object) {
     GunPose gun{};
     const int16_t index=*Ptr<int16_t>(g_boundDll->nextItemFree);
     if (index<0 || !BuildGunPose(1,gun)) { original(); return; }
+    const ProjectileSlot before=SnapshotProjectileSlot(index);
     original();
-    RetargetProjectile(index,weapon,object,gun);
+    RetargetProjectile(index,weapon,object,gun,before);
 }
 
 void __cdecl Detour_FireHarpoon() {
@@ -4121,8 +4361,9 @@ void __cdecl Detour_AnimateShotgun(int weapon) {
     GunPose gun{};
     const int16_t index=*Ptr<int16_t>(g_boundDll->nextItemFree);
     if (index<0 || !BuildGunPose(1,gun)) { original(weapon); return; }
+    const ProjectileSlot before=SnapshotProjectileSlot(index);
     original(weapon);
-    RetargetProjectile(index,6,0xF8,gun);
+    RetargetProjectile(index,6,0xF8,gun,before);
 }
 
 // Observe the actual native roll turn at its animation boundary, before the
@@ -6196,6 +6437,59 @@ const float* FirstPersonHandSkin(int& wristJoint) {
 bool FirstPersonWristCentre(float out[3]) {
     if ((g_renderArm<0 && g_transitionHand<0) || g_renderWrist<0) return false;
     out[0]=g_handSkinCentre.x; out[1]=g_handSkinCentre.y; out[2]=g_handSkinCentre.z;
+    return true;
+}
+// Where a new bullet hole sits relative to the last traced shot's eye, gaze
+// and drawn muzzle (aim diagnostics; first 60 holes).
+void FirstPersonAimCheckHole(const float point[3]) {
+    using namespace motiongun;
+    static int logged=0;
+    if (!g_aimCheck.valid || TurnTime()-g_aimCheck.time>.5 || logged>=60) return;
+    ++logged;
+    const float units=LiveWorldUnitsPerMetre();
+    const Vec p{point[0],point[1],point[2]};
+    const Vec fromEye=Sub(p,g_aimCheck.eye),fromMuzzle=Sub(p,g_aimCheck.muzzle);
+    const float along=Dot(fromMuzzle,g_aimCheck.ray);
+    const Vec miss=Sub(fromMuzzle,Scale(g_aimCheck.ray,along));
+    const Vec toMuzzle=Sub(g_aimCheck.muzzle,g_aimCheck.eye);
+    LogF("aimcheck: hole %.2fm away: %.2f deg above eye-over-muzzle line; "
+         "off the shot ray by %.1fcm (vertical %.1fcm up)",
+         std::sqrt(Dot(fromEye,fromEye))/units,
+         ElevationDegrees(fromEye)-ElevationDegrees(toMuzzle),
+         std::sqrt(Dot(miss,miss))*100/units,-miss.y*100/units);
+}
+bool FirstPersonDrawingTrackedArms() { return g_renderArm>=0 || g_transitionHand>=0; }
+bool FirstPersonRifleScopePose(motiongun::Frame& lens,motiongun::Frame& camera,float* radiusMetres) {
+    using namespace motiongun;
+    if (!Cfg().firstPersonRifleScope || !g_boundDll || g_boundDll->module[4]!=L'3' ||
+        CurrentMotionWeapon()!=5 || !MotionReady() ||
+        Cfg().monoTracking || !Cfg().duplicateDraws || Cfg().eyeOffsetMode!=3 ||
+        !Cfg().perEyeView || Cfg().perEyeProjection!=1) return false;
+    if (PhysicalHolsterOwnsWeapon() && !g_holsters.Has(1)) return false;
+    GunPose gun{};
+    // meshAligned also proves this frame's binding is the drawn MP5's.
+    if (!BuildGunPose(1,gun) || !gun.meshAligned || !g_heavyAim[1].scope) return false;
+    const float scale=LiveWorldUnitsPerMetre();
+    const float radius=g_heavyAim[1].scopeRadius/scale;
+    if (!std::isfinite(radius) || radius<.001f || radius>.15f) return false;
+    const Vec right{gun.basis.r[0][0],gun.basis.r[1][0],gun.basis.r[2][0]};
+    // Both frames keep the wrist's right axis for roll.
+    const auto frame=[&](Vec y,Vec origin,Frame& out) {
+        Vec z=Cross(right,y);
+        const float length=std::sqrt(Dot(z,z));
+        if (!std::isfinite(length) || length<.001f) return false;
+        z=Scale(z,1/length);
+        const Vec x=Cross(y,z);
+        out={{{{x.x,y.x,z.x},{x.y,y.y,z.y},{x.z,y.z,z.z}}},origin};
+        return std::isfinite(origin.x) && std::isfinite(origin.y) && std::isfinite(origin.z);
+    };
+    // The optical axis is the shot ray itself, from the muzzle: the scope
+    // tube sits ~40 mesh units above the bore, so looking along it from the
+    // eyepiece would put every hole below the crosshair (TR4/5 HK lesson).
+    if (!frame(Transform(gun.basis,g_heavyAim[1].scopeAxis),
+               Transform(Frame{gun.basis,gun.hand},g_heavyAim[1].scopeOrigin),lens) ||
+        !frame(gun.direction,gun.muzzle,camera)) return false;
+    if (radiusMetres) *radiusMetres=radius;
     return true;
 }
 bool FirstPersonCalibrationKeyReserved(int key) {

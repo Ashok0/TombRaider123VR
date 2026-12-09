@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "FirstPerson.h"
 #include "SceneCamera.h"
+#include "RifleScope.h"
 #include <intrin.h>
 #include <cstring>
 
@@ -158,6 +159,7 @@ void ProcessPending() {
         if(Solid(s.point+s.normal*8.f,p.room,&room)) continue;
         g_seed=g_seed*1664525u+1013904223u;
         g_decals.Add(MakeDecal(s,radius,room,g_seed>>8),Cfg().bulletHoleLimit);
+        { const float hole[3]={s.point.x,s.point.y,s.point.z};FirstPersonAimCheckHole(hole); }
         if(!g_loggedFirst) {
             g_loggedFirst=true;
             LogF("bulletholes: first hole at (%.0f,%.0f,%.0f) normal (%.2f,%.2f,%.2f) room %d",
@@ -189,9 +191,10 @@ constexpr GLenum kDepthComponent=0x1902; // GL_DEPTH_COMPONENT
 constexpr GLenum kSamplerBinding=0x8919; // GL_SAMPLER_BINDING
 constexpr GLenum kCompareMode=0x884C;    // GL_TEXTURE_COMPARE_MODE
 constexpr int kUnit=7;
-GLuint program=0,vao=0,vbo=0,depthTex=0,depthFbo=0;
+GLuint program=0,vao=0,vbo=0;
 GLint projectionUniform=-1,inverseUniform=-1,viewportUniform=-1,depthUniform=-1;
-uint32_t depthW=0,depthH=0;
+// Scene depth copies: both eyes (double-wide), and the MP5 scope lens.
+struct DepthCopy { GLuint tex=0,fbo=0;uint32_t w=0,h=0; } g_eyesDepth,g_lensDepth;
 bool failed=false;
 void (APIENTRY* BindSampler)(GLuint,GLuint)=nullptr;
 struct Vertex { float px,py,pz,cx,cy,cz,ux,uy,uz,vx,vy,vz,nx,ny,nz,seed; };
@@ -203,11 +206,12 @@ GLuint Shader(GLenum kind,const char* source) {
     if(!ok) { char info[1024]{};gl::GetShaderInfoLog(s,sizeof(info)-1,nullptr,info);LogF("bulletholes: shader failed: %s",info);gl::DeleteShader(s);return 0; }
     return s;
 }
-void DeleteDepth() {
-    if(depthFbo) gl::DeleteFramebuffers(1,&depthFbo);
-    if(depthTex) glDeleteTextures(1,&depthTex);
-    depthFbo=depthTex=0;depthW=depthH=0;
+void DeleteDepth(DepthCopy& d) {
+    if(d.fbo) gl::DeleteFramebuffers(1,&d.fbo);
+    if(d.tex) glDeleteTextures(1,&d.tex);
+    d={};
 }
+void DeleteDepth() { DeleteDepth(g_eyesDepth);DeleteDepth(g_lensDepth); }
 void Delete() {
     if(vbo) gl::DeleteBuffers(1,&vbo);
     if(vao) gl::DeleteVertexArrays(1,&vao);
@@ -286,26 +290,25 @@ bool Create() {
     else Log("bulletholes: deferred decal renderer ready");
     return ok!=0;
 }
-// Copy this frame's scene depth so the shader can find the real surface.
-bool CopyDepth() {
-    const uint32_t w=Stereo().eyeWidth()*2,h=Stereo().eyeHeight();
+// Copy a target's scene depth so the shader can find the real surface.
+bool CopyDepth(DepthCopy& d,GLuint source,uint32_t w,uint32_t h) {
     if(!w || !h) return false;
-    if(!depthTex || depthW!=w || depthH!=h) {
-        DeleteDepth();
-        glGenTextures(1,&depthTex);glBindTexture(GL_TEXTURE_2D,depthTex);
+    if(!d.tex || d.w!=w || d.h!=h) {
+        DeleteDepth(d);
+        glGenTextures(1,&d.tex);glBindTexture(GL_TEXTURE_2D,d.tex);
         glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,GLsizei(w),GLsizei(h),0,kDepthComponent,GL_UNSIGNED_INT,nullptr);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D,kCompareMode,GL_NONE);
-        gl::GenFramebuffers(1,&depthFbo);gl::BindFramebuffer(GL_FRAMEBUFFER,depthFbo);
-        gl::FramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depthTex,0);
+        gl::GenFramebuffers(1,&d.fbo);gl::BindFramebuffer(GL_FRAMEBUFFER,d.fbo);
+        gl::FramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,d.tex,0);
         glDrawBuffer(GL_NONE);glReadBuffer(GL_NONE);
         const GLenum status=gl::CheckFramebufferStatus(GL_FRAMEBUFFER);
         if(status!=GL_FRAMEBUFFER_COMPLETE) {
-            LogF("bulletholes: depth copy target incomplete (0x%04X)",status);DeleteDepth();failed=true;return false;
+            LogF("bulletholes: depth copy target incomplete (0x%04X)",status);DeleteDepth(d);failed=true;return false;
         }
-        depthW=w;depthH=h;
+        d.w=w;d.h=h;
     }
-    gl::BindFramebuffer(GL_READ_FRAMEBUFFER,Stereo().fbo());gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER,depthFbo);
+    gl::BindFramebuffer(GL_READ_FRAMEBUFFER,source);gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER,d.fbo);
     glDisable(GL_SCISSOR_TEST);
     gl::BlitFramebuffer(0,0,GLint(w),GLint(h),0,0,GLint(w),GLint(h),GL_DEPTH_BUFFER_BIT,GL_NEAREST);
     return true;
@@ -389,6 +392,34 @@ int BackFaces(Vec3 c,Vec3 u,Vec3 v,Vec3 n,const Vertex& tmpl,Vertex* out) {
     }
     return count;
 }
+// Every stored hole in a drawn room, as decal boxes in the given view space.
+int BuildVertices(const Affine& view,const int16_t* list,int count) {
+    int n=0;
+    for(int i=0;i<g_decals.count;++i) {
+        const auto& d=g_decals.items[i];
+        if(!RoomDrawn(d.room,list,count)) continue;
+        Vertex tmpl{};
+        const Vec3 c=ToView(view,d.surface.point),u=ToViewDir(view,d.u),v=ToViewDir(view,d.v);
+        Vec3 nrm=ToViewDir(view,d.surface.normal);Normalize(nrm);
+        if(c.z>2*kThickness) continue; // wholly behind the eye
+        tmpl.cx=c.x;tmpl.cy=c.y;tmpl.cz=c.z;tmpl.ux=u.x;tmpl.uy=u.y;tmpl.uz=u.z;
+        tmpl.vx=v.x;tmpl.vy=v.y;tmpl.vz=v.z;tmpl.nx=nrm.x;tmpl.ny=nrm.y;tmpl.nz=nrm.z;
+        tmpl.seed=float(d.seed%1000u)*.001f;
+        n+=BackFaces(c,u,v,nrm*kThickness,tmpl,g_vertices+n);
+    }
+    return n;
+}
+bool Submit(int n,const mat4& projection,const float viewport[4]) {
+    mat4 inverse{};
+    if(!n || !Invert(projection.m,inverse.m)) return false;
+    gl::UniformMatrix4fv(projectionUniform,1,GL_FALSE,projection.m);
+    gl::UniformMatrix4fv(inverseUniform,1,GL_FALSE,inverse.m);
+    gl::Uniform4fv(viewportUniform,1,viewport);
+    gl::BufferData(GL_ARRAY_BUFFER,n*sizeof(Vertex),g_vertices,GL_STATIC_DRAW);glDrawArrays(GL_TRIANGLES,0,n);
+    return true;
+}
+
+unsigned g_lensDraws=0;
 void Draw() {
     if(!g_decals.count) return;
     Affine world{};
@@ -399,46 +430,40 @@ void Draw() {
     float zn=16,zf=32768;ExtractNearFar(Proj()[1],zn,zf);
     if(Cfg().nearClip>0) zn=Cfg().nearClip;
     if(Cfg().farClip>0) zf=Cfg().farClip;
-    if(!CopyDepth()) return;
     const int count=*reinterpret_cast<const int32_t*>(g_base+g_dll->numberDrawRooms);
     const auto* list=reinterpret_cast<const int16_t*>(g_base+g_dll->drawRooms);
-    gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER,Stereo().fbo());
+    // The MP5 scope lens is its own render of the same scene from the scope
+    // camera: capture its depth too, before anything is drawn.
+    unsigned lensFbo=0;int lensSize=0;Affine lensDelta{};mat4 lensProjection{};
+    const bool lens=RifleScopeDecalTarget(lensFbo,lensSize,lensDelta,zn,zf,lensProjection) &&
+        CopyDepth(g_lensDepth,lensFbo,uint32_t(lensSize),uint32_t(lensSize));
+    if(!CopyDepth(g_eyesDepth,Stereo().fbo(),Stereo().eyeWidth()*2,Stereo().eyeHeight())) return;
     glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);
     glEnable(GL_SCISSOR_TEST);glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_CULL_FACE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_FALSE);
     gl::UseProgram(program);gl::BindVertexArray(vao);gl::BindBuffer(GL_ARRAY_BUFFER,vbo);
-    gl::ActiveTexture(GL_TEXTURE0+kUnit);glBindTexture(GL_TEXTURE_2D,depthTex);BindSampler(kUnit,0);
+    gl::ActiveTexture(GL_TEXTURE0+kUnit);BindSampler(kUnit,0);
     gl::Uniform1i(depthUniform,kUnit);
+    if(lens) {
+        gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER,lensFbo);glBindTexture(GL_TEXTURE_2D,g_lensDepth.tex);
+        glViewport(0,0,lensSize,lensSize);glScissor(0,0,lensSize,lensSize);
+        const float viewport[4]={0,0,float(lensSize),float(lensSize)};
+        if(Submit(BuildVertices(Mul(lensDelta,world),list,count),lensProjection,viewport) && ++g_lensDraws==1)
+            Log("bulletholes: drawn in the MP5 scope lens");
+    }
+    gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER,Stereo().fbo());glBindTexture(GL_TEXTURE_2D,g_eyesDepth.tex);
     const float eyeW=float(Stereo().eyeWidth()),eyeH=float(Stereo().eyeHeight());
     // The same head-translation rule the scene's per-eye views use.
     const bool headTranslation=!FirstPersonActive() || Cfg().firstPersonHeadTranslation;
     int drawn=0;
     for(int eye=0;eye<2;++eye) {
         const Eye e=eye ? Eye::Right : Eye::Left;
-        const auto view=Mul(VR().EyeView(e,headTranslation),world);
-        int n=0;
-        for(int i=0;i<g_decals.count;++i) {
-            const auto& d=g_decals.items[i];
-            if(!RoomDrawn(d.room,list,count)) continue;
-            Vertex tmpl{};
-            const Vec3 c=ToView(view,d.surface.point),u=ToViewDir(view,d.u),v=ToViewDir(view,d.v);
-            Vec3 nrm=ToViewDir(view,d.surface.normal);Normalize(nrm);
-            if(c.z>2*kThickness) continue; // wholly behind the eye
-            tmpl.cx=c.x;tmpl.cy=c.y;tmpl.cz=c.z;tmpl.ux=u.x;tmpl.uy=u.y;tmpl.uz=u.z;
-            tmpl.vx=v.x;tmpl.vy=v.y;tmpl.vz=v.z;tmpl.nx=nrm.x;tmpl.ny=nrm.y;tmpl.nz=nrm.z;
-            tmpl.seed=float(d.seed%1000u)*.001f;
-            n+=BackFaces(c,u,v,nrm*kThickness,tmpl,g_vertices+n);
-        }
+        const int n=BuildVertices(Mul(VR().EyeView(e,headTranslation),world),list,count);
         if(!n) continue;
-        mat4 projection{},inverse{};VR().EyeProjection(e,zn,zf,projection);
-        if(!Invert(projection.m,inverse.m)) continue;
+        mat4 projection{};VR().EyeProjection(e,zn,zf,projection);
         Stereo().SetEyeViewport(eye);
         const float viewport[4]={eye*eyeW,0,eyeW,eyeH};
-        gl::UniformMatrix4fv(projectionUniform,1,GL_FALSE,projection.m);
-        gl::UniformMatrix4fv(inverseUniform,1,GL_FALSE,inverse.m);
-        gl::Uniform4fv(viewportUniform,1,viewport);
-        gl::BufferData(GL_ARRAY_BUFFER,n*sizeof(Vertex),g_vertices,GL_STATIC_DRAW);glDrawArrays(GL_TRIANGLES,0,n);
-        drawn+=n;
+        if(Submit(n,projection,viewport)) drawn+=n;
     }
     if(drawn && !g_loggedDraw) {
         g_loggedDraw=true;

@@ -126,6 +126,7 @@
     <ClCompile Include="src\DynamicBones.cpp" />
     <ClCompile Include="src\BoneSkin.cpp" />
     <ClCompile Include="src\BulletDecals.cpp" />
+    <ClCompile Include="src\RifleScope.cpp" />
     <ClCompile Include="src\WetDrips.cpp" />
     <ClCompile Include="src\HeadAudio.cpp" />
     <ClCompile Include="src\SceneCamera.cpp" />

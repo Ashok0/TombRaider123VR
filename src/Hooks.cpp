@@ -105,6 +105,7 @@
 #include "Sky.h"
 #include "FirstPerson.h"
 #include "BulletDecals.h"
+#include "RifleScope.h"
 #include "WetDrips.h"
 #include "HeadAudio.h"
 #include "VRSystem.h"
@@ -615,6 +616,22 @@ void __cdecl Detour_validate_draw() {
     // still clears uniforms left by an eye-view draw using the same shader.
     if (FirstPersonShadowPass()) {
         g_hValidateDraw.Original<Fn_validate_draw>()();
+        return;
+    }
+
+    // The MP5 scope's extra world draw: the scope camera's projection (the
+    // engine's own view stays, as in eye-offset mode 3), into the lens target.
+    if (RifleScopeCapturing()) {
+        auto& state=VidState();
+        if (state.proj) {
+            const mat4 saved=*state.proj;
+            RifleScopeProjection(*state.proj,SkyInfinity());
+            state.consts|=kProj|kView;
+            g_hValidateDraw.Original<Fn_validate_draw>()();
+            *state.proj=saved;
+            state.consts|=kProj|kView;
+        } else g_hValidateDraw.Original<Fn_validate_draw>()();
+        RifleScopeCaptureViewport();
         return;
     }
 
@@ -1319,6 +1336,15 @@ void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
     }
     g_currentEye = 0;
     g_inDuplicate = false;
+    // Render-only third view for the MP5 scope. Never replays simulation,
+    // HUD/ortho, clip-space passes or Lara's controller-driven arms.
+    if (IsWorldPass() && VidState().proj && !IsOrthoProjection(*VidState().proj) &&
+        !IsBypassPass() && !WorldInventoryActive() && RifleScopeBeginCapture()) {
+        g_inDuplicate = true;
+        g_hDraw.Original<Fn_ogl_draw>()(mesh, firstIndex, count);
+        g_inDuplicate = false;
+        RifleScopeEndCapture();
+    }
     if (skyDepth) glDepthRange(oldDepthRange[0], oldDepthRange[1]);
 }
 
@@ -1600,7 +1626,8 @@ void __cdecl Detour_ogl_present() {
     }
 
     // World decals go in before the eye halves are marked and submitted.
-    BulletDecalsPresent(FmvActive());
+    BulletDecalsPresent(FmvActive()); // also into the MP5 scope lens
+    RifleScopePresent();
     WetDripsPresent(FmvActive());
     HeadAudioUpdate();
 
@@ -1696,6 +1723,7 @@ void RemoveHooks() {
     BoneSkinShutdown();
     EnhancedEffectsShutdown();
     BulletDecalsShutdown();
+    RifleScopeShutdown();
     WetDripsShutdown();
     HeadAudioShutdown();
     GamepadShutdown();

@@ -13,6 +13,7 @@
 
 namespace tr { void FirstPersonFlareMotion(bool allowed); }
 #include <cstdint>
+#include "MotionGunMath.h"
 
 namespace tr {
 unsigned FirstPersonHolsterGrips(bool left,bool right,bool leftValid,bool rightValid,bool allowed);
@@ -75,6 +76,15 @@ bool FirstPersonWristCentre(float out[3]);
 // The last rendered scene eye, before stereo head translation. False when the
 // first-person gameplay camera is unavailable.
 bool FirstPersonSceneEye(int32_t out[3]);
+// TR3 MP5 telescopic sight: the eyepiece (y = scope axis, x = wrist right)
+// and the scope camera, which sits on the muzzle looking down the shot ray
+// so the crosshair is the point of impact. False unless the MP5 is up and
+// its drawn mesh has been bound this level.
+bool FirstPersonRifleScopePose(motiongun::Frame& lens,motiongun::Frame& camera,float* radiusMetres=nullptr);
+// Lara's controller-driven arms/hands are drawing (kept out of the scope image).
+bool FirstPersonDrawingTrackedArms();
+// Aim diagnostics: log a new bullet hole against the last traced shot.
+void FirstPersonAimCheckHole(const float point[3]);
 // Returns true when physical Y was consumed to holster first-person guns.
 bool FirstPersonGunTriggers(uint8_t& left, uint8_t& right, bool chordConsumed, bool y=false);
 
