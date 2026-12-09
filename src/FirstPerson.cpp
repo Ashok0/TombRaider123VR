@@ -618,6 +618,18 @@ bool CanWalk(const uint8_t* item) {
         *reinterpret_cast<const int16_t*>(item + off::item_anim_state),BoundGame());
 }
 
+// Wading in ordinary shallow water (water_status 4; quicksand uses the native
+// camera instead). Only head-relative steering and stick turning apply here:
+// native wade speed and collision stay in charge, and ground-only features
+// (roomscale drag, jump preparation, root stabilisation) keep using CanWalk.
+bool CanWade(const uint8_t* item) {
+    if (!item || InteractionAligning() || LaraWaterStatus() != 4 ||
+        *reinterpret_cast<const int16_t*>(item + off::item_hit_points) <= 0 ||
+        (*reinterpret_cast<const uint16_t*>(item + off::item_flags) & 8u)) return false;
+    const int state = *reinterpret_cast<const int16_t*>(item + off::item_anim_state);
+    return state == 65 || locomotion::IsGroundLocomotionState(state, BoundGame());
+}
+
 bool GroundBodyAvailable(const uint8_t* item) {
     // Only TR2/3 initialize and use skidoo as a vehicle item / -1 sentinel.
     // TR1 leaves this shared struct slot zero. Treating it as a vehicle there
@@ -737,6 +749,17 @@ bool IsSceneCall(const void* ret) {
            reinterpret_cast<uint64_t>(ret) == g_boundBase + g_boundDll->w2vSceneReturn;
 }
 
+// TR3 ROOM_INFO.flags (+102) bit 0x80 is the swamp/quicksand room, as tested
+// by native lara_as_wade. TR1/2 have no such room.
+bool LaraInQuicksand(const uint8_t* item) {
+    if (!item || BoundGame() != 3 || !g_boundDll->room || !g_boundDll->numberRooms) return false;
+    const auto* rooms = *reinterpret_cast<uint8_t* const*>(g_boundBase + g_boundDll->room);
+    const int count = *reinterpret_cast<const int16_t*>(g_boundBase + g_boundDll->numberRooms);
+    const int room = *reinterpret_cast<const int16_t*>(item + off::item_room_number);
+    if (!rooms || room < 0 || room >= count) return false;
+    return (*reinterpret_cast<const uint16_t*>(rooms + size_t(room) * 168 + 102) & 0x80u) != 0;
+}
+
 bool Gate() {
     if (!g_boundDll || !g_boundBase)               return false;
     if (!Cfg().enabled || !g_runtimeEnabled)       return false;
@@ -758,7 +781,9 @@ bool Gate() {
     // rather than ordinary switch states 40/41. Keep its native camera too.
     if (g_boundDll->module[4]==L'3' && (*Ptr<uint16_t>(g_boundDll->lara+60)&4u)) return false;
     const int water = LaraWaterStatus();
-    if (water == 1 || water == 2) return false; // native underwater/surface camera
+    // Native camera while swimming, and in TR3 quicksand: the first-person
+    // body does not fit the swamp clips. Ordinary wading stays first person.
+    if (water == 1 || water == 2 || (water == 4 && LaraInQuicksand(item))) return false;
 
     const int32_t type = *Ptr<int32_t>(g_boundDll->camera + off::camera_type);
     if (type == kCamFixed || type >= kCamCinematic) return false;
@@ -4965,7 +4990,8 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
             // Do not set Lara yaw, move_angle, speed or ground gait: her native
             // animation and ceiling collision retain ownership of the grip.
         }
-        if ((ground || jump) && g_haveManualInput) {
+        const bool wade = CanWade(item);
+        if ((ground || jump || wade) && g_haveManualInput) {
             g_hardStopRoot = ground && CanModifyGroundMotion(item) &&
                 !g_shifted && !(g_jumpPressed && !jumpInput.withheld) &&
                 Length(g_manualLocal) <= 0.0001f &&
@@ -4984,7 +5010,7 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
                     // Cardinalising the analog vector as well as its action
                     // bit prevents ModernControlsRotation from turning a
                     // forward-dominant diagonal away from the headset.
-                    const Vec steeringWorld = (ground || state == 15)
+                    const Vec steeringWorld = (ground || wade || state == 15)
                         ? directionalWorld : g_manualWorld;
                     const Vec decoded = SimulationStick(steeringWorld, head, magnitude);
                     analog[0] = static_cast<int16_t>(std::round(decoded.x));
@@ -4995,7 +5021,7 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
                 // sidesteps; during compression they become native side-jump
                 // directions. The airborne forward-jump path keeps the launch
                 // heading established here.
-                if (ground || state == 15) {
+                if (ground || wade || state == 15) {
                     const bool preparingJump = (ground && !jumpInput.withheld && (g_jumpPressed || (input&0x10u))) || state == 15;
                     const uint32_t action = MovementAction(g_manualLocal, preparingJump);
                     pos.y_rot = Angle(head);
@@ -6661,7 +6687,8 @@ void FirstPersonInput(float& leftX, float& leftY, float& rightX, bool shifted,
     const bool ground = CanWalk(item);
     const bool jump = IsJumpSteeringState(state) && LaraWaterStatus() == 0
         && *reinterpret_cast<const int16_t*>(item + off::item_hit_points) > 0;
-    if (!ground && !jump && !CanSteerMonkeyBars(item) && !CanSteerCrouch(item)) { g_renderTurn.Reset(); return; }
+    const bool wade = CanWade(item);
+    if (!ground && !jump && !wade && !CanSteerMonkeyBars(item) && !CanSteerCrouch(item)) { g_renderTurn.Reset(); return; }
     g_renderTurn.Sample(turnRate, TurnTime());
     rightX = 0;
     Vec manual{leftX, leftY};

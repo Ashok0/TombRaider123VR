@@ -22,7 +22,6 @@ namespace {
 // 8-10 right arm, 11-13 left arm, 14 head.
 constexpr uint32_t kItemRoom=28,kItemPos=88;
 constexpr int kJoints=15;
-constexpr int kWadeJoints=7;        // hips and legs stand in the water
 constexpr int16_t kNoHeight=-32512;
 constexpr int kCapacity=384;
 constexpr float kGravity=3200.f;   // world units / s^2
@@ -233,7 +232,7 @@ void Simulate(const GameDllLayout& dll,uint64_t base,float dt) {
     auto* item=*reinterpret_cast<uint8_t**>(base+dll.laraItem);
     if(!item) { g_count=0;return; }
     const int status=LaraWaterStatus();
-    const bool swimming=status==1 || status==2,wading=status==4;
+    const bool swimming=status==1 || status==2;
 
     // Fall first, so a drop spawned this frame is drawn where it was born.
     for(int i=0;i<g_count;) {
@@ -246,7 +245,9 @@ void Simulate(const GameDllLayout& dll,uint64_t base,float dt) {
     const float dry=std::max(1.f,Cfg().wetDripSeconds);
     bool any=false;
     for(int j=0;j<kJoints;++j) {
-        g_under[j]=swimming || (wading && j<kWadeJoints);
+        // Wading (shallow water, TR3 quicksand) never wets her; only a swim
+        // does. Already-wet legs keep drying while she wades.
+        g_under[j]=swimming;
         if(g_under[j]) g_wet[j]=1.f;
         else g_wet[j]=std::max(0.f,g_wet[j]-dt/dry);
         any|=g_wet[j]>0 && !g_under[j];
