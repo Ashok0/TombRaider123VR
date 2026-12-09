@@ -62,8 +62,26 @@ inline bool Patch(std::string& vertex,std::string& fragment) {
         float wetTop = pow(max(dot(wetN, wetH), 0.0), 32.0) * wetAmbL;
         // ...and a Fresnel sheen of the surroundings at grazing angles.
         float wetF = 0.04 + 0.96 * pow(1.0 - wetNV, 4.0);
-        vec3 wetEnv = getAmbient(reflect(-wetV, wetN)) * wetF;
-        d.rgb += (wetSpec * 4.0 + vec3(wetTop) * 1.5 + wetEnv * 2.0) * wet;
+        // TR1-3 ambient is often strongly tinted (blue rooms): reflect it half
+        // desaturated so wet cloth does not take on a coloured glow.
+        vec3 wetEnv = getAmbient(reflect(-wetV, wetN));
+        wetEnv = mix(vec3(dot(wetEnv, vec3(0.333))), wetEnv, 0.5) * wetF;
+        // Full-strength film, but with a knee: up to 0.5 passes untouched and
+        // only the excess is compressed (never past 1.0), so the occasional
+        // hot spot under a bright or coloured light cannot wash cloth to white.
+        // The film is mostly the colour of water, not of the light: keep only
+        // a hint of the light/room tint, otherwise blue lights and rooms put a
+        // blue glow on pale cloth (the training outfit). The knee works on the
+        // film's brightness, so it cannot let one channel run away either.
+        vec3 wetAdd = (wetSpec * 4.0 + vec3(wetTop) * 1.5 + wetEnv * 2.0) * wet;
+        // Average and peak, not perceived luminance: luminance weighs blue at
+        // only 0.114, so a strong blue light slipped under the knee and glowed.
+        float wetAddA = dot(wetAdd, vec3(1.0 / 3.0));
+        wetAdd = mix(vec3(wetAddA), wetAdd, 0.2);
+        float wetAddM = max(wetAdd.r, max(wetAdd.g, wetAdd.b));
+        float wetOver = max(wetAddM - 0.5, 0.0);
+        float wetKnee = min(wetAddM, 0.5) + wetOver / (1.0 + wetOver / 0.5);
+        d.rgb += wetAdd * (wetKnee / max(wetAddM, 1e-4));
     }
 )GLSL");
     fragment.insert(fm,"in float vWetSkin;\n");
