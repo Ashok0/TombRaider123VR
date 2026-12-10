@@ -6256,6 +6256,26 @@ bool FirstPersonFlareTip(int32_t (&tip)[3]) {
     return true;
 }
 
+firstperson::PhysicalJump g_physicalJump;
+bool FirstPersonPhysicalJump(bool allowed) {
+    auto* item=g_boundDll && g_boundBase ? *Ptr<uint8_t*>(g_boundDll->laraItem) : nullptr;
+    const bool fp=allowed && Cfg().firstPersonPhysicalJump && g_active && Gate() &&
+        Cfg().positionalTracking && Cfg().firstPersonHeadTranslation && VR().poseValid() &&
+        item && item==g_headingItem;
+    const bool ready=fp && !g_heightCrouch.active && GroundJumpReady(item);
+    auto& j=g_physicalJump;
+    const bool press=j.Update(ready,VR().FirstPersonNeckDrop(),TurnTime());
+    const int state=item ? *reinterpret_cast<const int16_t*>(item+off::item_anim_state) : -1;
+    if(j.detected) LogF("firstperson: physical jump detected rise=%.3fm peak=%.2fm/s state=%d %s",
+        j.rise,j.peak,state,ready ? "ready" : fp ? "waiting for Lara" : "first person not active");
+    if(j.fired && !j.detected) LogF("firstperson: physical jump delivered state=%d",state);
+    if(j.expired) LogF("firstperson: physical jump dropped: Lara could not jump (state=%d crouch=%d fp=%d)",
+        state,int(g_heightCrouch.active),int(fp));
+    if(j.nearMiss) LogF("firstperson: physical jump near miss rise=%.3fm (need %.2f) peak=%.2fm/s (need %.2f)",
+        j.rise,j.kRise,j.peak,j.kSpeed);
+    return press;
+}
+
 bool FirstPersonPhysicalDuck(bool allowed,bool stand) {
     const bool enabled=allowed && PhysicalPostureEligible(g_headingItem);
     // Match leg IK: looking down around the neck is not a physical squat.

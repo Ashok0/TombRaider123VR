@@ -435,6 +435,58 @@ struct RoomscaleFollower {
         return Scale(offset,std::min(std::max(0.f,distance-s.leanRelease),s.followSpeed*std::clamp(dt,0.f,.05f))/distance);
     }
 };
+// A real jump: the neck rises fast above where the player has been standing
+// still. The baseline follows settled standing height, so calibration error
+// or a change of posture does not matter; a squat, rising slowly onto tiptoe
+// or standing back up from a crouch does not fire. Re-arms only after standing
+// still again, so one leap gives one jump. A detected leap is held for a short
+// while, so it still lands if Lara becomes able to jump a moment later.
+struct PhysicalJump {
+    static constexpr float kRise=.05f;    // metres above settled standing
+    static constexpr float kSpeed=.9f;    // peak upward neck speed, m/s
+    static constexpr double kArm=.2,kHold=.3,kPress=.15;
+    bool valid=false,armed=false;
+    // Per-update reports for logging.
+    bool fired=false,detected=false,expired=false,nearMiss=false;
+    float baseline=0,last=0,velocity=0,peak=0,rise=0,maxRise=0;
+    double lastTime=0,stillSince=0,pressUntil=0,pendingUntil=0;
+    // drop: metres below standing (negative is above). True while the
+    // synthetic Jump press should be held.
+    bool Update(bool enabled,float drop,double now) {
+        fired=detected=expired=nearMiss=false;
+        if(!std::isfinite(drop) || !std::isfinite(now)) { valid=armed=false;pendingUntil=0;return now<pressUntil; }
+        if(!valid || now<lastTime || now-lastTime>.1) {
+            valid=true;armed=false;baseline=last=drop;velocity=peak=maxRise=0;lastTime=stillSince=now;
+            return now<pressUntil;
+        }
+        const double dt=now-lastTime;
+        if(dt<=0) return now<pressUntil;
+        const float speed=float((last-drop)/dt);
+        velocity+=(speed-velocity)*float(std::min(1.0,dt/.03));
+        last=drop;lastTime=now;
+        const bool still=std::fabs(velocity)<.25f && drop<.2f;
+        if(!still) {
+            stillSince=now;
+            peak=std::max(peak,velocity);
+            maxRise=std::max(maxRise,baseline-drop);
+        } else {
+            // A movement just ended: report a near miss so tuning has data.
+            if(armed && maxRise>=.03f && !pendingUntil) { nearMiss=true;rise=maxRise; }
+            peak=maxRise=0;
+            baseline+=(drop-baseline)*float(std::min(1.0,dt/.5));
+            if(now-stillSince>=kArm) armed=true;
+        }
+        if(drop>.3f) armed=false; // crouching is not a take-off
+        if(armed && baseline-drop>=kRise && peak>=kSpeed) {
+            armed=false;detected=true;rise=baseline-drop;pendingUntil=now+kHold;
+        }
+        if(pendingUntil) {
+            if(enabled) { pendingUntil=0;fired=true;pressUntil=now+kPress; }
+            else if(now>=pendingUntil) { pendingUntil=0;expired=true; }
+        }
+        return now<pressUntil;
+    }
+};
 struct HeightCrouch {
     bool active=false;
     bool standingOverride=false,standHeld=false;

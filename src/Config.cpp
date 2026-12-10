@@ -254,6 +254,7 @@ void LoadConfig(const wchar_t* ini) {
     const float bodyForward=GetFloat(L"FirstPersonBodyForwardCm",0,ini);
     g_cfg.firstPersonBodyForwardCm=std::isfinite(bodyForward) ? std::round(std::clamp(bodyForward,-20.f,20.f)) : 0;
     g_cfg.firstPersonPhysicalCrouch = GetBool(L"FirstPersonPhysicalCrouch", g_cfg.firstPersonPhysicalCrouch, ini);
+    g_cfg.firstPersonPhysicalJump = GetBool(L"FirstPersonPhysicalJump", g_cfg.firstPersonPhysicalJump, ini);
     g_cfg.firstPersonWallCollision = GetBool(L"FirstPersonWallCollision", g_cfg.firstPersonWallCollision, ini);
     g_cfg.worldInventory = GetBool(L"WorldInventory", g_cfg.worldInventory, ini);
     g_cfg.firstPersonUnarmedIK = GetBool(L"FirstPersonUnarmedIK", g_cfg.firstPersonUnarmedIK, ini);

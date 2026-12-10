@@ -142,6 +142,7 @@ public:
     bool HeadPose(vr::HmdMatrix34_t& out) const { out=m_rawHeadPose; return m_poseValid; }
     float FirstPersonHeightDrop() const { return -HeadVerticalOffset(); }
     float FirstPersonPostureDrop() const;
+    float FirstPersonNeckDrop() const; // Physical jump: neck height, head tilt removed.
     float FirstPersonVerticalOffset() const { return -HeadVerticalOffset(); }
     bool poseValid() const { return m_poseValid; }
 

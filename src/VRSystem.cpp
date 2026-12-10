@@ -616,6 +616,13 @@ void VRSystem::RecenterHead(bool measureHeight) {
     }
 }
 
+// Like the posture drop, but removes the eye's arc about the neck both ways,
+// so tipping the head back quickly cannot look like the body rising.
+float VRSystem::FirstPersonNeckDrop() const {
+    if(!m_poseValid || !m_haveNeutral) return 0;
+    const float eyeNeckY=.08f*m_rawHeadPose.m[1][1]-.12f*m_rawHeadPose.m[1][2];
+    return FirstPersonHeightDrop()-(m_neutralEyeNeckY-eyeNeckY);
+}
 float VRSystem::FirstPersonPostureDrop() const {
     if(!m_poseValid || !m_haveNeutral) return 0;
     // Match the TR4/5 eye-to-neck model: looking down lowers the eyes along

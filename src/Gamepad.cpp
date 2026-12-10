@@ -324,6 +324,9 @@ uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
     float lx = mine.Gamepad.sThumbLX / 32767.0f;
     float ly = mine.Gamepad.sThumbLY / 32767.0f;
     float rx = mine.Gamepad.sThumbRX / 32767.0f;
+    // A real jump (headset rising fast) presses Jump for a moment.
+    if (FirstPersonPhysicalJump(gameplay && !gripAction && !photoChord && !viewToggle && !graphicsToggle))
+        mine.Gamepad.wButtons |= XB_A;
     const bool jumpPressed = (mine.Gamepad.wButtons & XB_A) != 0;
     // TR1/2 use posture only to hide the body; Duck/Jump can restore it.
     // Read the effective buttons after chords and holsters consumed their input.

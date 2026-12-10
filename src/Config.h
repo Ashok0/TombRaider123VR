@@ -227,6 +227,7 @@ struct Config {
     float firstPersonBodyScale = 0;
     float firstPersonBodyForwardCm = 0; // Cosmetic body displacement, -20 (back) to 20 (forward) cm; zero is the original fit.
     bool firstPersonPhysicalCrouch = true; // TR3 only; opt out in INI.
+    bool firstPersonPhysicalJump = true;   // A real jump (headset rising fast) presses Jump.
     // Base eye clearance always applies; this optionally clamps physical leaning too.
     bool firstPersonWallCollision = false;
     bool worldInventory = true;

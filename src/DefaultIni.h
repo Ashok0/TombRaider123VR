@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 42120 bytes, 865 lines.
+// Source: TombRaiderVR.ini, 42373 bytes, 869 lines.
 #pragma once
 
 namespace tr {
@@ -879,6 +879,10 @@ FirstPersonBodyScale=0
 ; Rise within 23 cm of calibrated standing height to release; ceilings still apply.
 ; Requires full-body IK above. Set 0 for button-only native crouching.
 FirstPersonPhysicalCrouch=1
+; Jump for real in first person: when your head rises quickly above where you
+; were standing still, Lara jumps (the stick still picks the direction). Clear
+; the space around you first. Set 0 to jump with the button only.
+FirstPersonPhysicalJump=1
 ; Base eye clearance always applies; 0 permits physical leaning through walls, 1 also clamps leaning.
 FirstPersonWallCollision=0
 WorldInventory=1
