@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 40672 bytes, 836 lines.
+// Source: TombRaiderVR.ini, 42120 bytes, 865 lines.
 #pragma once
 
 namespace tr {
@@ -325,7 +325,8 @@ FirstPerson=0
 ; Raise -Y if the view feels too low; increase +Z to move the body farther back
 ; relative to the viewpoint, or decrease it to move the body forward.
 ;
-; A joint index that is not the head is caught: if the resolved point lands
+)INI"
+           R"INI(; A joint index that is not the head is caught: if the resolved point lands
 ; more than four sectors from Lara the frame falls back to the game camera and
 ; the log says so.
 FirstPersonJoint=14
@@ -341,8 +342,7 @@ FirstPersonAnchorZ=144
 FirstPersonInteractionAnchorZ=16
 
 ; First person uses a stable tracking-to-world heading. Physical turns and the
-)INI"
-           R"INI(; right stick steer that heading; the chase camera cannot steer it back.
+; right stick steer that heading; the chase camera cannot steer it back.
 ; Legacy FirstPersonYawFromLara is ignored by this path.
 FirstPersonYawFromLara=0
 
@@ -625,7 +625,8 @@ VideoFlipV=0
 ;   Equip   left trigger (FP: tap)  Shoot   right trigger
 ;   Holster Y (first person, armed)
 ;   Sprint  left stick click        Photo   L3 + R3
-;   View    Y + LT                  Graphics Y + RT
+)INI"
+           R"INI(;   View    Y + LT                  Graphics Y + RT
 ;   D-pad   R3 + left stick
 ;
 ; Walk is the right grip rather than a face button so it can be held while the
@@ -648,8 +649,7 @@ HybridModernTankControls=0
 ; Set to 1 for Valve Index controllers, then restart the game. Uses explicit
 ; SteamVR Input bindings to separate A/B, thumbstick clicks and grip squeeze.
 ; Keep the TombRaiderVRBindings folder beside TombRaiderVR.dll.
-)INI"
-           R"INI(; 0 retains the existing Touch-style legacy input for other controllers.
+; 0 retains the existing Touch-style legacy input for other controllers.
 ValveIndexControllers=0
 ; Grip force thresholds (0..1). Lower Press for a lighter squeeze. Release must
 ; be below Press; the gap prevents chatter. Resting fingers alone do not grip.
