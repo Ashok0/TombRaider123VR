@@ -880,6 +880,10 @@ void VRSystem::HolsterHoverHaptic(int hand,bool inside) {
     m_gunHaptics.Hover(hand,inside && m_system,GetTickCount64());
 }
 
+void VRSystem::PumpReminderHaptic(int hand) {
+    if(m_system) m_gunHaptics.Remind(hand,GetTickCount64());
+}
+
 void VRSystem::Submit(GLuint tex, uint32_t, uint32_t) {
     if (!m_compositor || !tex) return;
 

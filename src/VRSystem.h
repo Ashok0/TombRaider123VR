@@ -133,6 +133,7 @@ public:
     void ButtonPressHaptic() { GunShotHaptic(1); }
     void LedgeCatchHaptic();
     void HolsterHoverHaptic(int hand,bool inside);
+    void PumpReminderHaptic(int hand);
     bool ControllerPose(int hand, vr::HmdMatrix34_t& out) const;
     bool ControllerHeightBelowHead(int hand, float& down) const;
     bool FirstPersonControllerOffset(int hand, float& right, float& down,

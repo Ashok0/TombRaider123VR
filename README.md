@@ -542,7 +542,11 @@ total). `FirstPersonLandingDip=1` is the default depth; `0` disables it and valu
 up to `3` give a heavier landing. Hard falls keep their native animation.
 
 **Two-handed shotgun pump.** The shotgun in all three games now pumps like the native third-person animation. The left hand mesh holds the
-shotgun's forend whenever the shotgun is drawn; there is no one-handed mode.
+shotgun's forend while the left controller is near it; there is no one-handed mode.
+Move the left controller more than about 30 cm from the forend and Lara's left hand
+lets go and follows it, while the shotgun stays in its two-handed hold; bring it
+back within about 18 cm and the hand eases back onto the forend. Pumping only
+counts with the hand on the forend.
 After each shot the right trigger does nothing until you pump: make a brief,
 deliberate forward push with the left controller (about 3.5 cm along the barrel
 within 0.2 s; holding still or rotating the right wrist does not count). The

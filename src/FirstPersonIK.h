@@ -403,6 +403,25 @@ inline bool SolveTrackedArm(const Frame (&native)[3],const Frame& target,
     }
     return true;
 }
+// An authored hold can roll the hand far from the forearm (the shotgun's left
+// hand: 77 degrees, 120 in its recoil clip). The original rigid meshes hid
+// that; smooth skin collapses to a thin wrist. arm is the authored roll
+// reference for SolveTrackedArm: share the roll equally between the wrist,
+// elbow and shoulder. The hand and every joint position stay unchanged.
+inline bool ShareWristTwist(Frame (&arm)[3],const Frame (&rest)[3]) {
+    Vec upper{},lower{};
+    if(!Unit(Sub(arm[1].origin,arm[0].origin),upper) ||
+       !Unit(Sub(arm[2].origin,arm[1].origin),lower)) return false;
+    const auto untwisted=RotationProduct(RotationOf(arm[2].basis),
+        RotationProduct(RotationInverse(RotationOf(rest[2].basis)),RotationOf(rest[1].basis)));
+    const auto delta=RotationProduct(untwisted,RotationInverse(RotationOf(arm[1].basis)));
+    const float along=Dot(delta.v,lower);
+    if(!(delta.w*delta.w+along*along>1.e-6f)) return false;
+    const float roll=std::remainder(2*std::atan2(along,delta.w),6.28318530718f);
+    arm[1].basis=Multiply(RotationMatrix(AxisRotation(lower,roll*2/3)),arm[1].basis);
+    arm[0].basis=Multiply(RotationMatrix(AxisRotation(upper,roll/3)),arm[0].basis);
+    return true;
+}
 // Manual arm-length fit is independent of body height. No pose history or
 // automatic growing: repeated eyes/draws must never increase the reach envelope.
 inline float ConnectedArmScale(float percent) {

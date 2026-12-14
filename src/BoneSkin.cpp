@@ -1216,7 +1216,8 @@ void BoneSkinAfterValidate(bool jointApplied) {
                 if (active) {
                     const auto* range=MeasureShotgunSlide(program);
                     active=range && range->count>0;
-                    if (active) { gl::Uniform4fv(p.locSlideRange,8,range->ranges);offset[3]=1; }
+                    // w = 1 + glow: >0.5 enables the slide, the excess is the yellow flash.
+                    if (active) { gl::Uniform4fv(p.locSlideRange,8,range->ranges);offset[3]=1+offset[3]; }
                 }
                 if (!active) offset[0]=offset[1]=offset[2]=offset[3]=0;
                 if (active || p.slideLive) gl::Uniform4fv(p.locSlide,1,offset);

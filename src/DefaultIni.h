@@ -382,6 +382,8 @@ FirstPersonLandingDip=1
 FirstPersonMotionGuns=1
 ; Shotgun: Lara holds the forend with her left hand. After each shot, push the
 ; left controller briefly forward to pump before the right trigger fires again.
+; Pulling the trigger before pumping flashes the slide yellow for a second and
+; buzzes the left controller as a reminder.
 FirstPersonShotgunPump=1
 ; M16, MP5, grenade launcher, rocket launcher and harpoon gun fire from the
 ; drawn muzzle along the drawn barrel, without target assist.

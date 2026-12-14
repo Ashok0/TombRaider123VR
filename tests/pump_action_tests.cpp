@@ -1,6 +1,7 @@
 // cl /std:c++17 /EHsc /I src tests/pump_action_tests.cpp
 #include "PumpAction.h"
 #include "ShotgunSlide.h"
+#include "GunHaptics.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -67,5 +68,57 @@ int main(){
     Check(!s.Update(3) && s.travel==0,"chambering happens once");
     PumpAction r;r.Fired();r.Rack();
     Check(r.chambered,"a completed rack loads the next shell");
+    // "Pump first" slide flash: strong at once, pulses, gone after a second.
+    using tr::motiongun::PumpGlow;
+    Check(PumpGlow(0)>.8f,"the flash starts bright");
+    Check(PumpGlow(250)<PumpGlow(0) && PumpGlow(500)>PumpGlow(250),"the flash pulses");
+    Check(PumpGlow(999)>0 && PumpGlow(1000)==0 && PumpGlow(5000)==0,"the flash lasts one second");
+    // Reminder: trigger pulled on an unpumped two-handed shotgun.
+    using tr::motiongun::PumpReminder;
+    PumpReminder pr;
+    Check(!pr.Update(true,false,1000),"a press on a loaded gun does not remind");
+    Check(!pr.Update(false,true,1010) && pr.Update(true,true,1020),"a fresh press on an unpumped gun reminds");
+    Check(!pr.Update(true,true,1030),"holding the trigger does not repeat the reminder");
+    pr.Update(false,true,1100);
+    Check(!pr.Update(true,true,1200),"a quick re-press shares the reminder");
+    pr.Update(false,true,1700);
+    Check(pr.Update(true,true,1800),"a later press reminds again");
+    // Haptics: the reminder buzzes the left hand softly and survives the
+    // holster code clearing hover every idle frame.
+    {
+        tr::GunHaptics gh;gh.Remind(0,5000);
+        int soft=0,strong=0;
+        for(uint64_t t=5000;t<5400;t+=10) {
+            gh.Hover(0,false,t);
+            gh.Update(t,[&](int hand,unsigned short d){ if(hand==0) (d<1000 ? soft : strong)++; });
+        }
+        Check(soft>=3 && strong==0,"the pump reminder is a few soft taps on the left hand");
+    }
+    // Support hand: lets go of the forend when far, regrips when near.
+    using tr::motiongun::ShotgunSupportHand;
+    ShotgunSupportHand h;
+    Check(h.Update(.05f,20)==1 && h.OnForend(),"a hand near the forend at draw holds it");
+    Check(h.Update(.25f,20.011)==1 && h.held,"moving the hand a little keeps the grip");
+    h.Update(.50f,20.022);
+    Check(!h.held && h.weight<1 && h.weight>0 && !h.OnForend(),"a hand pulled well away starts letting go");
+    h.Update(.50f,20.3);
+    Check(h.weight==0,"the let-go hand is fully free after the blend");
+    Check(h.Update(.25f,20.4)==0 && !h.held,"hovering between the thresholds stays free (hysteresis)");
+    h.Update(.10f,20.411);
+    Check(h.held && h.weight>0 && h.weight<1 && !h.OnForend(),"returning near the forend eases back on");
+    h.Update(.10f,20.7);
+    Check(h.weight==1 && h.OnForend(),"back on the forend: pumping is allowed again");
+    h.Reset();
+    Check(h.Update(.60f,30)==0 && !h.held,"a hand far away after a reset starts free with no blend");
+    {   // Wrist blend: endpoints exact, midpoint halfway in angle and position.
+        using namespace tr::motiongun;
+        Frame a{{{{1,0,0},{0,1,0},{0,0,1}}},{0,0,0}};
+        Frame b{{{{0,-2,0},{2,0,0},{0,0,2}}},{10,20,30}}; // 90 deg about Z, scale 2
+        const Frame m=BlendWrist(a,b,.5f),e0=BlendWrist(a,b,0),e1=BlendWrist(a,b,1);
+        Check(e0.origin.x==0 && e0.basis.r[0][0]==1 && e1.origin.z==30 && e1.basis.r[0][1]==-2,"blend endpoints are exact");
+        const float c=std::cos(.7853982f)*1.5f;
+        Check(std::fabs(m.basis.r[0][0]-c)<1e-4f && std::fabs(m.basis.r[1][0]-c)<1e-4f &&
+              std::fabs(m.basis.r[2][2]-1.5f)<1e-4f && std::fabs(m.origin.y-10)<1e-4f,"blend midpoint is 45 deg, half scale and halfway");
+    }
     std::printf("PASS: %d pump checks\n",checks);
 }

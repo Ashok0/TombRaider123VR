@@ -411,8 +411,11 @@ motiongun::Vec g_firingDirection{};
 unsigned g_autoAimTraceShots=0;
 motiongun::TriggerInput g_gunTriggers;
 motiongun::PumpAction g_shotgunPump;
+motiongun::PumpReminder g_shotgunPumpReminder;
+uint64_t g_shotgunPumpGlowStart=0; // GetTickCount64 of the last "pump first" flash
 motiongun::ShotgunSlide g_shotgunSlide;
 motiongun::PumpGesture g_shotgunPumpGesture;
+motiongun::ShotgunSupportHand g_shotgunSupport; // left hand on the forend, or let go
 // Shotgun slide geometry (shared TR1-3 HAND_[BARE_]SHOTGUN.TRM forend, fully
 // weighted to wrist 10): it can travel ~16 model units back along -Y.
 constexpr float kShotgunSlideTravel=16.f;
@@ -2074,8 +2077,11 @@ bool TrackedControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& c
 void LimitConnectedWeaponWrist(uint8_t* item,int hand,motiongun::Frame& wrist);
 bool MotionTriggerMode();
 // While the shotgun is ready, the left wrist is the native two-hand grip on
-// the tracked gun, moved back by the racked slide, wherever the real left
-// controller is. The left controller only supplies the pump motion.
+// the tracked gun, moved back by the racked slide, while the real left
+// controller is near the forend. Moved well away (ShotgunSupportHand), the
+// left hand lets go and follows the controller; the shotgun keeps its
+// two-handed hold and the hand eases back on when it returns. The left
+// controller also supplies the pump motion, only while on the forend.
 void ApplyShotgunGrip(motiongun::Frame& left) {
     auto* item=g_boundDll ? *Ptr<uint8_t*>(g_boundDll->laraItem) : nullptr;
     const auto& b=g_shotgunBinding;
@@ -2085,15 +2091,15 @@ void ApplyShotgunGrip(motiongun::Frame& left) {
        b.level!=AppFlag(drva::app_off::level) ||
        // A grip first captured during this frame's right-hand draw starts next
        // frame, so the body, forearm and hand passes of one frame all agree.
-       VR().PoseSerial()<=b.since) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();return; }
+       VR().PoseSerial()<=b.since) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();g_shotgunSupport.Reset();return; }
     motiongun::Frame right{};motiongun::Basis controller{};
-    if(!TrackedControllerWrist(1,right,controller)) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();return; }
+    if(!TrackedControllerWrist(1,right,controller)) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();g_shotgunSupport.Reset();return; }
     LimitConnectedWeaponWrist(item,1,right);
     const float units=LiveWorldUnitsPerMetre();
     const auto grip=motiongun::Multiply(right,b.leftGrip);
     const auto back=motiongun::Transform(right.basis,b.travel);
     const float length=std::sqrt(motiongun::Dot(back,back));
-    if(!(length>1e-3f) || !(units>1)) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();return; }
+    if(!(length>1e-3f) || !(units>1)) { g_shotgunSlide.Reset();g_shotgunPumpGesture.Reset();g_shotgunSupport.Reset();return; }
     if(VR().PoseSerial()!=g_shotgunSlideSerial) {
         g_shotgunSlideSerial=VR().PoseSerial();
         // Raw controller positions (no wrist rotation or grip offsets), left
@@ -2107,14 +2113,77 @@ void ApplyShotgunGrip(motiongun::Frame& left) {
         const float rel[3]={l.x-r.x,l.y-r.y,l.z-r.z};
         const float forward[3]={-back.x/length,-back.y/length,-back.z/length};
         const double now=TurnTime();
-        if(g_shotgunPumpGesture.Update(valid,rel,forward,now) && !g_shotgunPump.chambered) {
+        // Tracked left wrist to the forend grip, in metres: let go when far,
+        // take hold again when near (with hysteresis and a short blend).
+        const float apart=std::sqrt(motiongun::Dot(motiongun::Sub(left.origin,grip.origin),
+            motiongun::Sub(left.origin,grip.origin)))/units;
+        const bool wasHeld=g_shotgunSupport.held;
+        g_shotgunSupport.Update(apart,now);
+        if(g_shotgunSupport.held!=wasHeld)
+            LogF("firstperson: shotgun left hand %s forend apart=%.2fm",g_shotgunSupport.held ? "regrips" : "releases",apart);
+        // A hand coming back onto the forend is not a pump push.
+        if(!g_shotgunSupport.OnForend()) g_shotgunPumpGesture.Reset();
+        else if(g_shotgunPumpGesture.Update(valid,rel,forward,now) && !g_shotgunPump.chambered) {
             g_shotgunSlide.Rack(now);
             LogF("firstperson: shotgun pump push detected");
         }
+        // Keeps running while the hand is free: a rack already started
+        // finishes, and gripped stays set so the hand-distance pump fallback
+        // cannot rack the gun from a free hand.
         if(g_shotgunSlide.Update(now)) { g_shotgunPump.Rack();VR().GunShotHaptic(0); }
     }
-    left={grip.basis,motiongun::Add(grip.origin,motiongun::Scale(back,g_shotgunSlide.travel))};
-    g_shotgunGripSerial=VR().PoseSerial();
+    const float weight=g_shotgunSupport.weight;
+    if(!(weight>0)) return; // let go: the left wrist stays on the controller
+    const motiongun::Frame held{grip.basis,motiongun::Add(grip.origin,motiongun::Scale(back,g_shotgunSlide.travel))};
+    left=motiongun::BlendWrist(left,held,weight);
+    // Authored two-hand elbow bend once the hand is mostly on the forend.
+    if(weight>=.5f) g_shotgunGripSerial=VR().PoseSerial();
+}
+
+// The native shotgun recoil/pump clip after each shot swings Lara's authored
+// left arm (and right wrist) back and forth. The arm solves take elbow bend,
+// roll and starting chain from that authored arm while the tracked wrist stays
+// on the forend, so the forearm wound around the pinned wrist. While the
+// shotgun is ready, remember the quiet authored arm relative to the torso and
+// use it in place of the animating one until the clip is over.
+struct ShotgunRestArm {
+    bool valid=false,haveRight=false;
+    const void* owner=nullptr;
+    motiongun::Frame arm[3]{},right{}; // relative to the torso joint
+};
+ShotgunRestArm g_shotgunRestArm[3]; // full body, hand palette, shadow palette
+
+bool ShotgunRestArmWanted() {
+    return Cfg().firstPersonShotgunPump && g_boundDll && CurrentMotionWeapon()==4 &&
+           *Ptr<int16_t>(g_boundDll->lara+2)==4 && MotionTriggerMode();
+}
+
+// arm: authored left upper arm, forearm and wrist; right: authored right
+// wrist (optional). Same space as torso. Returns true when replaced.
+bool UseShotgunRestArm(int slot,const void* owner,const motiongun::Frame& torso,
+                       motiongun::Frame arm[3],motiongun::Frame* right) {
+    auto& rest=g_shotgunRestArm[slot];
+    if(!ShotgunRestArmWanted()) { rest.valid=false;return false; }
+    motiongun::Frame inverse{};
+    if(!motiongun::Inverse(torso,inverse)) return false;
+    if(TurnTime()-g_shotgunLastShot>1.5) {
+        // No recoil/pump clip is moving the arms: record the authored hold.
+        rest.owner=owner;
+        for(int i=0;i<3;++i) rest.arm[i]=motiongun::Multiply(inverse,arm[i]);
+        rest.haveRight=right!=nullptr;
+        if(right) rest.right=motiongun::Multiply(inverse,*right);
+        rest.valid=true;
+        return false;
+    }
+    if(!rest.valid || rest.owner!=owner || (right && !rest.haveRight)) return false;
+    motiongun::Frame next[3]{};
+    for(int i=0;i<3;++i) {
+        next[i]=motiongun::Multiply(torso,rest.arm[i]);
+        if(!std::isfinite(motiongun::Dot(next[i].origin,next[i].origin))) return false;
+    }
+    for(int i=0;i<3;++i) arm[i]=next[i];
+    if(right) *right=motiongun::Multiply(torso,rest.right);
+    return true;
 }
 
 bool BuildControllerWrist(int hand, motiongun::Frame& out, motiongun::Basis& controller) {
@@ -2884,6 +2953,9 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         if(!ReadIKBind(obj,count,bones,mapping,poses,joint,bind[joint])) return false;
         native[joint]=original[joint];native[joint].origin=Sub(native[joint].origin,fit);
     }
+    // Shotgun: the quiet authored left arm while the recoil/pump clip plays.
+    Frame shotgunRight=native[10];
+    UseShotgunRestArm(0,obj,native[7],native+11,&shotgunRight);
     const int state=*reinterpret_cast<const int16_t*>(item+off::item_anim_state);
     const auto& current=*reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos);
     const auto& previous=*reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos_prev);
@@ -3212,11 +3284,14 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
         if(!grip && hand==0 && g_shotgunGripSerial==VR().PoseSerial()) {
             Frame inverseRight{};Vec reach{};
             const Vec elbow=Sub(native[12].origin,native[11].origin);
-            if(Inverse(native[10],inverseRight) && firstperson::Unit(Sub(native[13].origin,native[11].origin),reach)) {
+            if(Inverse(shotgunRight,inverseRight) && firstperson::Unit(Sub(native[13].origin,native[11].origin),reach)) {
                 const Vec bend=Sub(elbow,Scale(reach,Dot(elbow,reach)));
                 const Vec carried=Transform(Multiply(trackedBodyHands[1].basis,inverseRight.basis),bend);
                 if(std::isfinite(Dot(carried,carried)) && Dot(carried,carried)>1.e-6f) pole=carried;
-                for(int i=0;i<3;++i) armBind[i]=native[first+i];
+                // Share the hold's wrist roll along the arm, or the skin pinches.
+                Frame hold[3]={native[first],native[first+1],native[first+2]};
+                firstperson::ShareWristTwist(hold,armBind);
+                for(int i=0;i<3;++i) armBind[i]=hold[i];
             }
         }
         const Frame jumpReference{referenceYaw,Sub(eye,cameraOffset)};
@@ -3431,6 +3506,15 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
         // forearm/wrist result remains identical to the complete body chain.
         for(int segment=present[0] ? 0 : 1;segment<3;++segment)
             if(!ReadIKBind(obj,count,bones,mapping,poses,first+segment,bind[segment])) return false;
+        // Shotgun: solve from the quiet authored left arm while the native
+        // recoil/pump clip plays; the palette keeps its real joints (actual).
+        const motiongun::Frame actual[3]={native[0],native[1],native[2]};
+        bool restArm=false;
+        if(hand==0 && present[0] && present[1] && present[2]) {
+            motiongun::Frame torso{};
+            if(ReadIKJoint(obj,joints,count,bones,mapping,poses,7,torso))
+                restArm=UseShotgunRestArm(shadow ? 2 : 1,obj,torso,native,nullptr);
+        }
         // Shotgun forend grip: keep the authored two-hand elbow bend and arm
         // roll (see ApplyFullBodyIK) instead of the free-hand defaults.
         if(hand==0 && present[0] && present[1] && present[2] && g_shotgunGripSerial==VR().PoseSerial()) {
@@ -3439,7 +3523,10 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
             if(firstperson::Unit(Sub(native[2].origin,native[0].origin),reach)) {
                 const auto bend=Sub(elbow,motiongun::Scale(reach,motiongun::Dot(elbow,reach)));
                 if(std::isfinite(motiongun::Dot(bend,bend)) && motiongun::Dot(bend,bend)>1.e-6f) {
-                    pole=bend;for(int i=0;i<3;++i) bind[i]=native[i];
+                    pole=bend;
+                    motiongun::Frame hold[3]={native[0],native[1],native[2]};
+                    firstperson::ShareWristTwist(hold,bind);
+                    for(int i=0;i<3;++i) bind[i]=hold[i];
                 }
             }
         }
@@ -3485,14 +3572,14 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
             g_pistolRoll.minConfidence[hand]=std::min(g_pistolRoll.minConfidence[hand],roll.confidence);
         }
         for(int i=0;i<3;++i) {
-            if(!bindReference[hand] && !unarmedView && !shifted) {
+            if(!bindReference[hand] && !unarmedView && !shifted && !restArm) {
                 correction[hand*3+i]=changes[i];
                 continue;
             }
-            motiongun::Frame inverse{};if(!motiongun::Inverse(native[i],inverse)) return false;
+            motiongun::Frame inverse{};if(!motiongun::Inverse(actual[i],inverse)) return false;
             correction[hand*3+i]=motiongun::Multiply(motiongun::Multiply(changes[i],chain[i]),inverse);
         }
-        for(int i=0;i<3;++i) solvedArms[first-8+i]=motiongun::Multiply(correction[hand*3+i],native[i]);
+        for(int i=0;i<3;++i) solvedArms[first-8+i]=motiongun::Multiply(correction[hand*3+i],actual[i]);
         solved[hand]=true;
     }
     // Commit only after both arms solve. Duplicate HD helper bones mapped to
@@ -6474,6 +6561,9 @@ bool FirstPersonShotgunSlide(float offset[4]) {
     if (g_renderArm!=1 || FirstPersonShadowPass() || !g_boundDll || !g_boundBase ||
         CurrentMotionWeapon()!=4 || !Cfg().firstPersonShotgunPump || !MotionReady()) return false;
     offset[1]=-kShotgunSlideTravel*(g_shotgunSlide.gripped ? g_shotgunSlide.travel : 0.f);
+    // offset[3]: yellow "pump first" flash strength, 0..1. It ends early once pumped.
+    if (g_shotgunPumpGlowStart && !g_shotgunPump.chambered)
+        offset[3]=motiongun::PumpGlow(GetTickCount64()-g_shotgunPumpGlowStart);
     return true;
 }
 const float* FirstPersonHandSkin(int& wristJoint) {
@@ -6656,7 +6746,17 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
         if (!g_shotgunSlide.gripped && g_shotgunPump.Sample(poses,distance)) VR().GunShotHaptic(0);
         shotgunUnpumped=poses && !g_shotgunPump.chambered;
         if (shotgunUnpumped) g_gunTriggers.Clear(1);
-    } else if (weapon!=4 || status==0 || !Cfg().firstPersonShotgunPump) g_shotgunPump.Reset();
+        else g_shotgunPumpGlowStart=0; // pumped: a quick next shot must not resume the old flash
+        // Not pumped yet: a trigger pull buzzes the pump hand and flashes the
+        // slide yellow so the player knows to rack it.
+        if (g_shotgunPumpReminder.Update(right>30,shotgunUnpumped,now)) {
+            VR().PumpReminderHaptic(0);
+            g_shotgunPumpGlowStart=now;
+        }
+    } else {
+        g_shotgunPumpReminder.Reset();
+        if (weapon!=4 || status==0 || !Cfg().firstPersonShotgunPump) g_shotgunPump.Reset();
+    }
     if(g_holsters.active) {
         if(!g_holsters.CanFire(0,rawLeft)) g_gunTriggers.Clear(0);
         if(!g_holsters.CanFire(1,right>30)) g_gunTriggers.Clear(1);

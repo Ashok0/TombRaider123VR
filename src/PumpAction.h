@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace tr::motiongun {
 // Physical shotgun pump for first-person motion guns. After every shot that
@@ -34,5 +35,33 @@ struct PumpAction {
     }
     // A completed slide rack (see ShotgunSlide) chambers the next shell.
     void Rack() { chambered=true;pulled=tracking=false; }
+};
+
+// "Pump first" flash on the slide: two quick yellow pulses over one second.
+// elapsedMs is the time since the reminder; returns strength 0..1.
+inline float PumpGlow(uint64_t elapsedMs) {
+    constexpr uint64_t Duration=1000;
+    if(elapsedMs>=Duration) return 0;
+    const float t=float(elapsedMs)/Duration;
+    const float pulse=.65f+.35f*std::cos(t*4*3.14159265f); // peaks at 0, .5 and 1
+    return .85f*pulse*(1-t*.5f);
+}
+
+// A trigger press on a two-handed shotgun that still needs pumping asks for a
+// short reminder buzz on the left (pump) hand. Only the press edge counts, and
+// presses closer together than Gap share one reminder.
+struct PumpReminder {
+    static constexpr uint64_t Gap=600; // ms
+    bool wasDown=false, reminded=false;
+    uint64_t last=0;
+    void Reset() { *this={}; }
+    bool Update(bool down,bool unpumped,uint64_t now) {
+        const bool pressed=down && !wasDown;
+        wasDown=down;
+        if(!pressed || !unpumped) return false;
+        if(reminded && now-last<Gap) return false;
+        reminded=true;last=now;
+        return true;
+    }
 };
 } // namespace tr::motiongun
