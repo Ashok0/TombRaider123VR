@@ -390,6 +390,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.flatHud             = GetBool (L"FlatHud",            g_cfg.flatHud,            ini);
     g_cfg.duplicateDraws      = GetBool (L"DuplicateDraws",     g_cfg.duplicateDraws,     ini);
     g_cfg.mirrorToWindow      = GetBool (L"MirrorToWindow",     g_cfg.mirrorToWindow,     ini);
+    g_cfg.desktopVsync        = GetBool (L"DesktopVsync",       g_cfg.desktopVsync,       ini);
     g_cfg.nearClip            = GetFloat(L"NearClip",           g_cfg.nearClip,           ini);
     g_cfg.farClip             = GetFloat(L"FarClip",            g_cfg.farClip,            ini);
     g_cfg.verboseFirstFrame   = GetBool (L"VerboseFirstFrame",  g_cfg.verboseFirstFrame,  ini);

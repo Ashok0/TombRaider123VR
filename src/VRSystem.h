@@ -146,6 +146,8 @@ public:
     float FirstPersonNeckDrop() const; // Physical jump: neck height, head tilt removed.
     float FirstPersonVerticalOffset() const { return -HeadVerticalOffset(); }
     bool poseValid() const { return m_poseValid; }
+    // True while the compositor is pacing frames (the last WaitGetPoses succeeded).
+    bool CompositorPaced() const { return m_compositorPaced; }
 
     // One-shot log flag for the ceiling clamp, so it reports the first time it
     // bites rather than every frame it holds.
@@ -176,6 +178,7 @@ private:
     Affine m_eyeFromHead[2]   = { Affine::Identity(), Affine::Identity() };
     float  m_rawProj[2][4]    = {};                  // l, r, t, b per eye
     bool   m_poseValid        = false;
+    bool   m_compositorPaced  = false;
     mutable float m_headingYaw = 0;
     mutable bool m_headingYawValid = false, m_headingYawVertical = false;
     bool m_runtimeRecenterPending = false, m_runtimeRecenterHadYaw = false;

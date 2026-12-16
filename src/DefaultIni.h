@@ -769,6 +769,9 @@ LogCallsites=0
 DuplicateDraws=1
 
 MirrorToWindow=1
+; 0 = VR runs at the headset's refresh rate. 1 = also wait for the desktop
+; monitor, which locks VR to 60 fps on a 60 Hz monitor.
+DesktopVsync=0
 
 ; 0 = keep whatever near/far the current pass set.
 NearClip=0

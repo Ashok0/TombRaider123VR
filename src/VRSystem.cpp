@@ -311,7 +311,8 @@ void VRSystem::BeginFrame() {
             origin, 0.0f, poses, vr::k_unMaxTrackedDeviceCount);
     } else {
         if (!m_compositor) return;
-        m_compositor->WaitGetPoses(poses, vr::k_unMaxTrackedDeviceCount, nullptr, 0);
+        m_compositorPaced = m_compositor->WaitGetPoses(
+            poses, vr::k_unMaxTrackedDeviceCount, nullptr, 0) == vr::VRCompositorError_None;
     }
 
     ++m_poseSerial;

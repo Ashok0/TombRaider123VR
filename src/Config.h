@@ -498,6 +498,10 @@ struct Config {
     // Mirror the left eye back to the game window.
     bool  mirrorToWindow   = true;
 
+    // Wait for the desktop monitor as well as the headset. Off: the headset
+    // alone paces VR (a 60 Hz monitor otherwise locks a 90 Hz headset to 60).
+    bool  desktopVsync     = false;
+
     float nearClip         = 0.0f;   // 0 = keep whatever the engine set
     float farClip          = 0.0f;
 
