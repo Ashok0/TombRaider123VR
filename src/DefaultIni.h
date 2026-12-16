@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 42373 bytes, 869 lines.
+// Source: TombRaiderVR.ini, 44262 bytes, 913 lines.
 #pragma once
 
 namespace tr {
@@ -382,8 +382,6 @@ FirstPersonLandingDip=1
 FirstPersonMotionGuns=1
 ; Shotgun: Lara holds the forend with her left hand. After each shot, push the
 ; left controller briefly forward to pump before the right trigger fires again.
-; Pulling the trigger before pumping flashes the slide yellow for a second and
-; buzzes the left controller as a reminder.
 FirstPersonShotgunPump=1
 ; M16, MP5, grenade launcher, rocket launcher and harpoon gun fire from the
 ; drawn muzzle along the drawn barrel, without target assist.
@@ -484,6 +482,47 @@ HudLockToHead=0
 ; That inverts it AND reverses triangle winding, so backface culling removes the
 ; whole HUD -- leaving only elements drawn with culling off, upside down.
 HudFlipY=1
+
+; --- wrist HUD (prototype) --------------------------------------------------
+
+; Draw the health bar on the back of your LEFT wrist, like a watch, and the
+; ammo counter over your RIGHT hand, instead of on the flat HUD layer. They are
+; real 3D geometry attached to the controllers, so they tilt and move with your
+; hands. Turn the watch face toward your eyes and the health bar is shown even
+; when the game would normally hide it. Also in VR Options as "Hand HUD".
+; 0 = health and ammo stay on the normal HUD layer.
+WristHud=1
+
+; Where the bar sits relative to the left controller, in metres, in the
+; controller's own axes: X right, Y up (thumb side), Z back toward the elbow.
+WristHudOffsetX=-0.035
+WristHudOffsetY=-0.010
+WristHudOffsetZ=0.130
+
+; Extra rotation of the bar, in degrees, on top of the default (face pointing
+; out of the back of the hand, bar running along the forearm toward the
+; fingers). Pitch tips it about its length, yaw turns it about its height,
+; roll spins it on the wrist.
+WristHudPitch=0
+WristHudYaw=0
+WristHudRoll=0
+
+; Bar width on the wrist, metres. Its height keeps the bar's own proportions.
+WristHudWidthMetres=0.080
+
+; Show the bar whenever the watch face is within this many degrees of facing
+; your eyes. 0 = only show it when the game would anyway.
+WristHudShowDegrees=50
+
+; Where the ammo counter sits relative to the RIGHT controller, metres, in its
+; own axes (X right, Y up, Z back toward the elbow). It mirrors the wrist
+; panel, and the WristHudPitch/Yaw/Roll keys apply to it mirrored.
+AmmoHudOffsetX=0.035
+AmmoHudOffsetY=-0.010
+AmmoHudOffsetZ=0.130
+
+; Ammo counter width, metres. Its height keeps the text's proportions.
+AmmoHudWidthMetres=0.050
 
 ; --- placement carried in the projection ------------------------------------
 
@@ -591,7 +630,8 @@ VideoLockToHead=0
 ; projected and the viewport fitted to their bounding box, which gives correct
 ; position and perspective SIZE. What is left is keystone -- an off-axis quad
 ; should go trapezoidal and a bounding box stays rectangular -- and that error
-; grows with width. 50-70 is a good cinema size; above ~90 it shows at the edges.
+)INI"
+           R"INI(; grows with width. 50-70 is a good cinema size; above ~90 it shows at the edges.
 VideoSizeDegrees=60.0
 
 ; 1 = capture the video pass into an offscreen texture and replay it as a REAL
@@ -627,8 +667,7 @@ VideoFlipV=0
 ;   Equip   left trigger (FP: tap)  Shoot   right trigger
 ;   Holster Y (first person, armed)
 ;   Sprint  left stick click        Photo   L3 + R3
-)INI"
-           R"INI(;   View    Y + LT                  Graphics Y + RT
+;   View    Y + LT                  Graphics Y + RT
 ;   D-pad   R3 + left stick
 ;
 ; Walk is the right grip rather than a face button so it can be held while the

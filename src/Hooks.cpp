@@ -107,6 +107,7 @@
 #include "BulletDecals.h"
 #include "RifleScope.h"
 #include "WetDrips.h"
+#include "WristHud.h"
 #include "HeadAudio.h"
 #include "VRSystem.h"
 
@@ -925,7 +926,11 @@ void __cdecl Detour_validate_draw() {
             const Eye hudEye = (g_currentEye == 0) ? Eye::Left : Eye::Right;
             std::memcpy(&g_savedHud, hudProj, sizeof(mat4));
 
-            if (Cfg().hudLockToHead && !WorldInventoryActive()) {
+            mat4 wrist{};
+            if (WristHudProjection(g_currentEye, g_savedHud, wrist)) {
+                // The health bar, moved onto the left wrist. See WristHud.h.
+                *hudProj = wrist;
+            } else if (Cfg().hudLockToHead && !WorldInventoryActive()) {
                 // Screen-locked: a flat per-eye NDC shift. Ortho output has
                 // w == 1, so ndc.x moves with m[12] directly.
                 hudProj->m[12] += VR().HudNdcShiftX(hudEye, Cfg().hudDepthMetres);
@@ -1293,6 +1298,7 @@ void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
         || !Cfg().duplicateDraws || !TargetIsBackbuffer()) {
         g_hDraw.Original<Fn_ogl_draw>()(mesh, firstIndex, count);
         BoneSkinDrawWristCap(mesh,firstIndex,count);
+        if (!g_inDuplicate) WristHudEndDraw();
         if (skyDepth) glDepthRange(oldDepthRange[0], oldDepthRange[1]);
         return;
     }
@@ -1336,6 +1342,7 @@ void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
     }
     g_currentEye = 0;
     g_inDuplicate = false;
+    WristHudEndDraw();
     // Render-only third view for the MP5 scope. Never replays simulation,
     // HUD/ortho, clip-space passes or Lara's controller-driven arms.
     if (IsWorldPass() && VidState().proj && !IsOrthoProjection(*VidState().proj) &&
@@ -1494,6 +1501,7 @@ void __cdecl Detour_ogl_present() {
     GameDllUpdate();
     VRMenuUpdate();
     DynamicBonesUpdate();
+    WristHudUpdate();
 
     // Install or drop the culling hooks to match. Must follow GameDllUpdate:
     // it hooks INSIDE the game DLL, so it needs to know which one is live.
@@ -1741,6 +1749,7 @@ bool InstallHooks() {
 void RemoveHooks() {
     CollectionShutdown();
     DynamicBonesShutdown();
+    WristHudShutdown();
     BoneSkinShutdown();
     EnhancedEffectsShutdown();
     BulletDecalsShutdown();

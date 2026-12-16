@@ -490,6 +490,41 @@ struct Config {
     // down". This cancels the extra flip.
     bool  hudFlipY         = true;
 
+    // Wrist HUD (prototype): the health bar is drawn on a small panel on the
+    // back of the left controller's wrist instead of the flat HUD layer. The
+    // bar's own draws are re-projected there, so it is real 3D geometry that
+    // tilts and moves with the hand. Turning the watch face toward your eyes
+    // shows the bar even when the game would hide it. See WristHud.h.
+    bool  wristHud            = true;
+    // Panel centre relative to the LEFT controller's pose, in metres, in the
+    // controller's own axes: +x right, +y up (thumb side), +z back toward the
+    // elbow. The default sits on the back of the wrist.
+    float wristHudOffsetX     = -0.035f;
+    float wristHudOffsetY     = -0.010f;
+    float wristHudOffsetZ     =  0.130f;
+    // Extra panel rotation, degrees, applied after the default orientation
+    // (face out of the back of the hand, bar running along the forearm toward
+    // the fingers): pitch about the bar's length, yaw about its height, roll
+    // about the face normal.
+    float wristHudPitch       = 0.0f;
+    float wristHudYaw         = 0.0f;
+    float wristHudRoll        = 0.0f;
+    // Width of the bar on the wrist, metres. Its height keeps the bar's own
+    // on-screen aspect ratio.
+    float wristHudWidthMetres = 0.080f;
+    // The bar is forced visible while the watch face is within this many
+    // degrees of pointing at your eyes. 0 = never force it.
+    float wristHudShowDegrees = 50.0f;
+    // The ammo counter goes to the RIGHT hand, on the same switch (wristHud,
+    // "Hand HUD" in VR Options). Its panel mirrors the wrist one: offsets are in
+    // the right controller's axes (+x right, so the default sits on the outer,
+    // thumb-free side), and the pitch/yaw/roll keys above apply mirrored.
+    float ammoHudOffsetX      =  0.035f;
+    float ammoHudOffsetY      = -0.010f;
+    float ammoHudOffsetZ      =  0.130f;
+    // Width of the ammo counter, metres; its height keeps the text's proportions.
+    float ammoHudWidthMetres  = 0.050f;
+
     // Duplicate every world-space draw into both viewport halves. Turning this
     // off leaves per-eye matrix injection running but draws once -- useful for
     // isolating whether a problem is in the matrices or in the duplication.

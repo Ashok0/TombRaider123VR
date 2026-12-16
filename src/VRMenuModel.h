@@ -7,12 +7,12 @@
 namespace tr::vrmenu {
 enum class Action { None,Change,Back };
 struct ControllerPage {
-    bool open=false,index=false,bright=false,hybrid=false,saveFailed=false;
+    bool open=false,index=false,bright=false,hybrid=false,handHud=true,saveFailed=false;
     int selected=0;
     float bodyForwardCm=0,armLengthPercent=100;
     mutable char bodyValue[32]{};
-    void Open(bool useIndex,bool brighter=false,bool hybridControls=false,float bodyForward=0,float armLength=100) {
-        open=true;index=useIndex;bright=brighter;hybrid=hybridControls;selected=0;saveFailed=false;
+    void Open(bool useIndex,bool brighter=false,bool hybridControls=false,float bodyForward=0,float armLength=100,bool hand=true) {
+        open=true;index=useIndex;bright=brighter;hybrid=hybridControls;handHud=hand;selected=0;saveFailed=false;
         bodyForwardCm=bodyForward;armLengthPercent=armLength;
     }
     Action Input(uint64_t buttons) {
@@ -32,7 +32,7 @@ struct ControllerPage {
         if(buttons&0xc0100000) return Action::Change;
         return Action::None;
     }
-    bool Enabled(int row) const { return row==0 ? index : row==1 ? bright : hybrid; }
+    bool Enabled(int row) const { return row==0 ? index : row==1 ? bright : row==5 ? handHud : hybrid; }
     float ChangedValue(uint64_t buttons) const {
         if(selected==4) return buttons&0x100000 ? 100.f : std::clamp(armLengthPercent+(buttons&0x40000000 ? -1.f : 1.f),80.f,120.f);
         if(selected!=3) return Enabled(selected) ? 0.f : 1.f;
@@ -40,7 +40,7 @@ struct ControllerPage {
         return std::clamp(bodyForwardCm+(buttons&0x40000000 ? -1.f : 1.f),-20.f,20.f);
     }
     const char* Name(int row) const {
-        return row==0 ? "Controller Type" : row==1 ? "Color Scheme" : row==2 ? "Hybrid Modern/Tank Controls" : row==3 ? "Body Position" : "Arm Length";
+        return row==0 ? "Controller Type" : row==1 ? "Color Scheme" : row==2 ? "Hybrid Modern/Tank Controls" : row==3 ? "Body Position" : row==4 ? "Arm Length" : "Hand HUD";
     }
     const char* Value(int row=0) const {
         if(row==4) { std::snprintf(bodyValue,sizeof(bodyValue),"%.0f%%",armLengthPercent);return bodyValue; }
@@ -50,10 +50,11 @@ struct ControllerPage {
                           std::fabs(bodyForwardCm));return bodyValue;
         }
         return row==0 ? (index ? "Valve Index" : "Meta Touch") :
-            row==1 ? (bright ? "Brighter" : "Dark") : (hybrid ? "On" : "Off");
+            row==1 ? (bright ? "Brighter" : "Dark") : Enabled(row) ? "On" : "Off";
     }
     const char* Message(bool tr6=false) const {
         if(saveFailed) return "Could not save setting";
+        if(selected==5) return tr6 ? "TR1-3 only" : "Health on left wrist, ammo on right hand";
         if(selected==4) return tr6 ? "TR4/5 first-person arms only" : "Left/Right: 1%   Select: 100%";
         if(selected==3) return tr6 ? "TR4/5 first-person body only" : "Left/Right: 1 cm   Select: default";
         return selected==0 ? "Controller changes require a restart" : selected==1 ? "Colors apply immediately" :
