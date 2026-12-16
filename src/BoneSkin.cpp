@@ -278,6 +278,19 @@ void __fastcall Detour_shader_init(Shader* shader, int cull, int fvf,
             else Log("water: shader rejected; retaining the native water shader");
         }
     }
+    // The reflection's water-plane clip distance on world vertex shaders.
+    std::string clipVs;
+    if(c.enabled && useVs && useFs) {
+        clipVs=useVs;
+        if(WaterPatchVertex(clipVs)) {
+            gl::Load();
+            if(gl::LoadedShaderApi() && HandProgramCompiles(clipVs,useFs)) {
+                useVs=clipVs.c_str();
+                static int clipPatched=0;
+                if(++clipPatched==1) Log("water: reflection clip plane added to world shaders");
+            } else Log("water: clip-plane vertex shader rejected; retaining previous shader");
+        }
+    }
     original(shader, cull, fvf, useVs, useFs);
 
     // shader_init just gave this Shader a fresh program. If the name is being

@@ -94,6 +94,24 @@ int main(int argc, char** argv) {
         std::printf("surface pairs %d, caustic fragments %d of %d\n", surfaces, caustics, causticFragments);
         Require(surfaces == 1, "exactly the one native water surface shader is patched");
         Require(caustics == causticFragments && caustics >= 12, "every native underwater shimmer becomes caustics");
+
+        // The reflection clip: every world vertex shader that links natively
+        // with some fragment still links once it writes gl_ClipDistance.
+        int clipCandidates = 0, clipLinked = 0;
+        for (const auto& v : vertices) {
+            std::string patched = v;
+            if (!water::PatchClip(patched)) continue;
+            ++clipCandidates;
+            for (const auto& f : fragments) {
+                if (!Links(v, f)) continue;
+                const bool ok = Links(patched, f);
+                if (!ok) std::fprintf(stderr, "%s\n", g_log.c_str());
+                clipLinked += ok;
+                break;
+            }
+        }
+        std::printf("clip-patched vertex shaders %d linked of %d\n", clipLinked, clipCandidates);
+        Require(clipCandidates >= 20 && clipLinked == clipCandidates, "every clip-patched vertex shader links");
     }
     wglMakeCurrent(nullptr, nullptr); wglDeleteContext(context);
     ReleaseDC(window, dc); DestroyWindow(window);

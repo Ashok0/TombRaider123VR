@@ -8,6 +8,7 @@
 #include "StereoMath.h"
 #include "VRSystem.h"
 #include "Log.h"
+#include "WaterEffects.h"
 
 #include <windows.h>
 #include <cstdint>
@@ -333,6 +334,23 @@ uint64_t             g_failedBase = 0;
 
 PortalCullStats g_stats;
 bool     g_loggedFirst   = false;
+bool     g_loggedMirror  = false;
+
+// The water reflection's view: the head looking at the world mirrored in the
+// plane y = h. Valid only for the frame PrintRoomsList last set it in, so the
+// object test below can rescue items standing in rooms only the reflection sees.
+WorldToEye g_mirror{};
+bool       g_mirrorLive = false;
+
+// e = A * (Mirror(p) - c) + t, with Mirror(p) = (x, 2h - y, z), folded into the
+// same form: negate A's Y column and reflect the camera's Y. Still orthogonal
+// (a reflection), so the traversal's back-face test stays exact.
+WorldToEye MirrorTransform(const WorldToEye& m, float h) {
+    WorldToEye r = m;
+    for (int i = 0; i < 3; ++i) r.a[i][1] = -m.a[i][1];
+    r.c[1] = 2.0f * h - m.c[1];
+    return r;
+}
 bool     g_loggedNoTan   = false;
 bool     g_dumpKeyDown   = false;
 bool     g_dumpRequested = false;
@@ -536,6 +554,7 @@ void DumpList(const Ctx& cx, int engineRooms) {
 // PrintRoomsList -- expand the list, then let the engine draw it
 // ---------------------------------------------------------------------------
 void __cdecl Detour_PrintRoomsList() {
+    g_mirrorLive = false;
     if (!Active()) {
         g_hPrintRoomsList.Original<Fn_PrintRoomsList>()();
         return;
@@ -575,6 +594,36 @@ void __cdecl Detour_PrintRoomsList() {
     Plane root[kMaxPlanes];
     const int nRoot = portal::RootPlanes(tanX, tanY, root);
     Visit(cx, seed, root, nRoot, 0);
+
+    // The water reflection sees from the head mirrored in the water plane, so
+    // run the same traversal again in that view. Rooms only the reflection can
+    // see (the walls and buildings behind you, above the far bank) join the
+    // list; rooms under the surface fail the back-face test from below, so
+    // nothing under the water is pulled in.
+    g_mirrorLive = false;
+    float planeY = 0.0f;
+    if (WaterReflectionCullPlane(planeY) && !InInventory() && !InTitle()) {
+        Ctx mc;
+        mc.m            = MirrorTransform(cx.m, planeY);
+        mc.rooms        = cx.rooms;
+        mc.numRooms     = cx.numRooms;
+        mc.drawRooms    = cx.drawRooms;
+        mc.numDrawRooms = cx.numDrawRooms;
+        mc.maxDepth     = cx.maxDepth;
+        mc.budget       = cx.budget;
+        mc.farUnits2    = cx.farUnits2;
+        Visit(mc, seed, root, nRoot, 0);
+        cx.added     += mc.added;
+        cx.sawOutside = cx.sawOutside || mc.sawOutside;
+        cx.truncated  = cx.truncated || mc.truncated;
+        g_mirror = mc.m;
+        g_mirrorLive = true;
+        if (!g_loggedMirror && mc.added > 0) {
+            g_loggedMirror = true;
+            LogF("cull: water reflection (plane y=%.0f) added %d room%s the head "
+                 "cannot see", planeY, mc.added, mc.added == 1 ? "" : "s");
+        }
+    }
 
     if (Cfg().cullWidenBounds) WidenBounds(cx);
 
@@ -661,7 +710,36 @@ int __cdecl Detour_S_GetObjectBounds(int16_t* bounds) {
         }
     }
 
-    if (!portal::BoxVisible(corner, planes, nPlanes)) return 0;
+    if (!portal::BoxVisible(corner, planes, nPlanes)) {
+        // Not in the head's view; maybe in the water's mirrored one. Back to
+        // world space through the game camera (p = R^T v + c), then mirrored.
+        if (!g_mirrorLive) return 0;
+        const int32_t* w2v = Ptr<int32_t>(g_boundDll->w2vMatrix);
+        float rot[3][3];
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) rot[i][j] = static_cast<float>(w2v[i * 4 + j]) * kW2VScale;
+        const float cam[3] = { static_cast<float>(w2v[3]), static_cast<float>(w2v[7]),
+                               static_cast<float>(w2v[11]) };
+        ci = 0;
+        for (int xi = 0; xi < 2; ++xi) {
+            for (int yi = 0; yi < 2; ++yi) {
+                for (int zi = 0; zi < 2; ++zi) {
+                    const float bx = static_cast<float>(bounds[0 + xi]);
+                    const float by = static_cast<float>(bounds[2 + yi]);
+                    const float bz = static_cast<float>(bounds[4 + zi]);
+                    const float v[3] = {
+                        (m[0] * bx + m[1] * by + m[2]  * bz + static_cast<float>(m[3]))  * kW2VScale,
+                        (m[4] * bx + m[5] * by + m[6]  * bz + static_cast<float>(m[7]))  * kW2VScale,
+                        (m[8] * bx + m[9] * by + m[10] * bz + static_cast<float>(m[11])) * kW2VScale };
+                    float w[3];
+                    for (int j = 0; j < 3; ++j)
+                        w[j] = rot[0][j] * v[0] + rot[1][j] * v[1] + rot[2][j] * v[2] + cam[j];
+                    corner[ci++] = Apply(g_mirror, w[0], w[1], w[2]);
+                }
+            }
+        }
+        if (!portal::BoxVisible(corner, planes, nPlanes)) return 0;
+    }
 
     ++g_stats.items;
     return -1;

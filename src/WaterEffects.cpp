@@ -107,8 +107,11 @@ bool reflFailed = false;
 bool checked = false, enabled = false, capturing = false, cleared = false;
 unsigned captured = 0, g_capturedTotal = 0;
 float g_activePlane = 0.0f;
-Affine g_delta{}, g_skyDelta{};
-mat4 g_proj{}, g_obliqueProj{}, g_reflClip{};
+// One mirrored view per eye, side by side in a double-wide target.
+Affine g_delta[2]{}, g_skyDelta[2]{};
+mat4 g_proj[2]{}, g_reflClip[2]{};
+int g_capEye = 0, g_reflEyeW = 0;
+float g_clip[4]{};
 GLint g_savedFront = GL_CCW;
 TargetState g_target;
 
@@ -141,18 +144,6 @@ bool EnsureReflection(int w, int h) {
     return true;
 }
 
-// Lengyel's oblique near plane: clip-space z is rebuilt so the near plane is
-// the view-space plane c (c.w < 0, the camera on its negative side).
-void Oblique(mat4& p, const float c[4]) {
-    const auto sgn = [](float v) { return v > 0.0f ? 1.0f : (v < 0.0f ? -1.0f : 0.0f); };
-    const float q[4] = { (sgn(c[0]) + p.m[8]) / p.m[0], (sgn(c[1]) + p.m[9]) / p.m[5], -1.0f,
-                         (1.0f + p.m[10]) / p.m[14] };
-    const float d = c[0] * q[0] + c[1] * q[1] + c[2] * q[2] + c[3] * q[3];
-    if (std::fabs(d) < 1e-12f) return;
-    const float s = 2.0f / d;
-    p.m[2] = c[0] * s; p.m[6] = c[1] * s; p.m[10] = c[2] * s + 1.0f; p.m[14] = c[3] * s;
-}
-
 void NearFar(const mat4& projection, float& zn, float& zf) {
     zn = 16.0f; zf = 32768.0f; ExtractNearFar(projection, zn, zf);
     if (Cfg().nearClip > 0.0f) zn = Cfg().nearClip;
@@ -171,46 +162,49 @@ bool Prepare() {
     const float cameraY = InvertRigid(world).r[1][3];
     const bool above = cameraY < h;   // TR is Y-down
 
-    // The head reflected in the plane y = h.
+    // Each eye reflected in the plane y = h: the same chain the eye passes use
+    // (eye projection * eye view * game view), with the game view mirrored.
+    // Per eye, so the reflection has real stereo depth and stays put in the
+    // world as the head moves.
     Affine mirror = Affine::Identity();
     mirror.r[1][1] = -1.0f; mirror.r[1][3] = 2.0f * h;
-    const Affine head = VR().HeadView(!FirstPersonActive() || Cfg().firstPersonHeadTranslation);
-    const Affine reflView = Mul(head, Mul(world, mirror));
-    g_delta = Mul(reflView, InvertRigid(world));
-    g_skyDelta = g_delta;
-    g_skyDelta.r[0][3] = g_skyDelta.r[1][3] = g_skyDelta.r[2][3] = 0.0f;
-
-    // One frustum wide enough for both eyes, plus room for the distortion.
+    const Affine mirrored = Mul(world, mirror);
+    const Affine invWorld = InvertRigid(world);
+    const bool headTranslation = !FirstPersonActive() || Cfg().firstPersonHeadTranslation;
     float zn = 16.0f, zf = 32768.0f; NearFar(Proj()[1], zn, zf);
-    float l = 1e9f, r = -1e9f, t = 1e9f, b = -1e9f;
+    float aspect = 1.0f;
     for (int eye = 0; eye < 2; ++eye) {
-        mat4 p{}; VR().EyeProjection(eye ? Eye::Right : Eye::Left, zn, zf, p);
+        const Eye e = eye ? Eye::Right : Eye::Left;
+        const Affine reflView = Mul(VR().EyeView(e, headTranslation), mirrored);
+        g_delta[eye] = Mul(reflView, invWorld);
+        g_skyDelta[eye] = g_delta[eye];
+        g_skyDelta[eye].r[0][3] = g_skyDelta[eye].r[1][3] = g_skyDelta[eye].r[2][3] = 0.0f;
+        // The eye's own frustum, a little wider for the ripple distortion.
+        mat4 p{}; VR().EyeProjection(e, zn, zf, p);
         const float ys = std::fabs(p.m[5]);
         if (std::fabs(p.m[0]) < 1e-6f || ys < 1e-6f) return false;
-        l = std::min(l, (p.m[8] - 1.0f) / p.m[0]); r = std::max(r, (p.m[8] + 1.0f) / p.m[0]);
-        t = std::min(t, (p.m[9] - 1.0f) / ys);     b = std::max(b, (p.m[9] + 1.0f) / ys);
+        float l = (p.m[8] - 1.0f) / p.m[0], r = (p.m[8] + 1.0f) / p.m[0];
+        float t = (p.m[9] - 1.0f) / ys,     b = (p.m[9] + 1.0f) / ys;
+        const float mx = (r - l) * 0.04f, my = (b - t) * 0.04f;
+        l -= mx; r += mx; t -= my; b += my;
+        BuildEyeProjection(g_proj[eye], l, r, t, b, zn, zf, Cfg().flipProjectionY);
+        g_reflClip[eye] = Mul4(g_proj[eye], AffineToMat4(reflView));
+        if (eye == 0) aspect = (r - l) / (b - t);
     }
-    const float mx = (r - l) * 0.08f, my = (b - t) * 0.08f;
-    l -= mx; r += mx; t -= my; b += my;
-    BuildEyeProjection(g_proj, l, r, t, b, zn, zf, Cfg().flipProjectionY);
 
     // Keep only what is on the camera's side of the water (a little below the
-    // line too, so shorelines meet their reflections).
-    g_obliqueProj = g_proj;
+    // line too, so shorelines meet their reflections): a per-vertex clip
+    // distance, sign * worldY + offset, set on every patched program.
     constexpr float kBias = 8.0f;
-    const float plane[4] = { 0.0f, above ? -1.0f : 1.0f, 0.0f, above ? h + kBias : -(h - kBias) };
-    const Affine inv = InvertRigid(reflView);
-    float c[4];
-    for (int j = 0; j < 4; ++j)
-        c[j] = plane[0] * inv.r[0][j] + plane[1] * inv.r[1][j] + plane[2] * inv.r[2][j] + (j == 3 ? plane[3] : 0.0f);
-    if (c[3] < 0.0f) Oblique(g_obliqueProj, c);
-    g_reflClip = Mul4(g_obliqueProj, AffineToMat4(reflView));
+    g_clip[0] = above ? -1.0f : 1.0f;
+    g_clip[1] = above ? h + kBias : -(h - kBias);
     g_activePlane = h;
 
     const float scale = std::clamp(Cfg().waterReflectionScale, 0.2f, 1.0f);
     const int rh = std::clamp(int(float(Stereo().eyeHeight()) * scale), 128, 4096);
-    const int rw = std::clamp(int(float(rh) * (r - l) / (b - t)), 128, 4096);
-    enabled = EnsureReflection(rw, rh);
+    const int rw = std::clamp(int(float(rh) * aspect), 128, 4096);
+    g_reflEyeW = rw;
+    enabled = EnsureReflection(rw * 2, rh);
     return enabled;
 }
 
@@ -290,7 +284,7 @@ enum Kind { kUnknown = -1, kNone = 0, kSurface = 1, kCaustic = 2 };
 struct Program {
     int kind = kUnknown;
     GLint params = -1, info = -1, view = -1, refl = -1, rings = -1, scene = -1, depth = -1, reflect = -1;
-    GLint caustics = -1;
+    GLint caustics = -1, clip = -1;
     uint64_t frame = 0;
 };
 constexpr uint32_t kMaxProgram = 4096;
@@ -300,6 +294,7 @@ bool g_loggedSurface = false, g_loggedCaustics = false;
 void Lookup(Program& p, GLuint id) {
     p.params = gl::GetUniformLocation(id, "uWaterParams");
     p.caustics = gl::GetUniformLocation(id, "uWaterCaustics");
+    p.clip = gl::GetUniformLocation(id, "uWaterClip");
     if (p.params >= 0) {
         p.kind = kSurface;
         p.info = gl::GetUniformLocation(id, "uWaterInfo");
@@ -349,7 +344,12 @@ void UploadSurface(const Program& p, const RenderState& state) {
     gl::Uniform4fv(p.params, 1, params);
     if (p.info >= 0) gl::Uniform4fv(p.info, 1, info);
     if (p.view >= 0) gl::Uniform4fv(p.view, 1, view);
-    if (p.refl >= 0) gl::UniformMatrix4fv(p.refl, 1, GL_FALSE, g_reflClip.m);
+    if (p.refl >= 0) {
+        float both[32];
+        std::memcpy(both, g_reflClip[0].m, sizeof(float) * 16);
+        std::memcpy(both + 16, g_reflClip[1].m, sizeof(float) * 16);
+        gl::UniformMatrix4fv(p.refl, 2, GL_FALSE, both);
+    }
     if (p.rings >= 0) gl::Uniform4fv(p.rings, kRipples, rings);
     if (p.scene >= 0) gl::Uniform1i(p.scene, kSceneUnit);
     if (p.depth >= 0) gl::Uniform1i(p.depth, kDepthUnit);
@@ -369,6 +369,11 @@ void UploadSurface(const Program& p, const RenderState& state) {
 bool WaterPatchShaders(const char* vertex, std::string& fragment) {
     if (!Wanted() || !vertex) return false;
     return water::Patch(vertex, fragment);
+}
+
+bool WaterPatchVertex(std::string& vertex) {
+    if (!Wanted() || !Cfg().waterReflections) return false;
+    return water::PatchClip(vertex);
 }
 
 void WaterInvalidateProgram(uint32_t program) {
@@ -396,6 +401,15 @@ void WaterAfterValidate() {
     if (!id || id >= kMaxProgram) return;
     Program& p = g_programs[id];
     if (p.kind == kUnknown) Lookup(p, id);
+    if (capturing) {
+        // The mirror's water-plane clip, only where the shader writes it.
+        if (p.clip >= 0) {
+            gl::Uniform4fv(p.clip, 1, g_clip);
+            glEnable(0x3000);
+        } else {
+            glDisable(0x3000);
+        }
+    }
     if (p.kind == kCaustic) {
         if (p.frame == g_frame) return;
         p.frame = g_frame;
@@ -412,9 +426,10 @@ void WaterAfterValidate() {
 
 bool WaterReflectionCapturing() { return capturing; }
 void WaterReflectionCaptureViewport() {
-    glViewport(0, 0, reflW, reflH); glScissor(0, 0, reflW, reflH); glEnable(GL_SCISSOR_TEST);
+    const int x = g_capEye * g_reflEyeW;
+    glViewport(x, 0, g_reflEyeW, reflH); glScissor(x, 0, g_reflEyeW, reflH); glEnable(GL_SCISSOR_TEST);
 }
-bool WaterReflectionBeginCapture() {
+bool WaterReflectionBeginCapture(int eye) {
     // Lara herself is left out of the mirror.
     if (capturing || FirstPersonDrawingTrackedArms() || FirstPersonDrawingLara() || FirstPersonShadowPass()) return false;
     const int shader = VidState().shader;
@@ -423,8 +438,11 @@ bool WaterReflectionBeginCapture() {
     g_target.Save();
     glGetIntegerv(GL_FRONT_FACE, &g_savedFront);
     gl::BindFramebuffer(GL_FRAMEBUFFER, reflFbo);
+    g_capEye = eye ? 1 : 0;
     WaterReflectionCaptureViewport();
     if (!cleared) {
+        // Both halves at once: the scissor would limit the clear to one eye.
+        glDisable(GL_SCISSOR_TEST);
         GLfloat color[4]{}; GLdouble clearDepth = 1; GLboolean mask[4]{}, write = false;
         glGetFloatv(GL_COLOR_CLEAR_VALUE, color); glGetDoublev(GL_DEPTH_CLEAR_VALUE, &clearDepth);
         glGetBooleanv(GL_COLOR_WRITEMASK, mask); glGetBooleanv(GL_DEPTH_WRITEMASK, &write);
@@ -433,23 +451,32 @@ bool WaterReflectionBeginCapture() {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glColorMask(mask[0], mask[1], mask[2], mask[3]); glDepthMask(write);
         glClearColor(color[0], color[1], color[2], color[3]); glClearDepth(clearDepth);
+        glEnable(GL_SCISSOR_TEST);
         cleared = true;
     }
     // The mirror reverses every triangle's winding. The engine sets the front
     // face once, at startup, so flipping it here and back is invisible to it.
     glFrontFace(g_savedFront == GL_CCW ? GL_CW : GL_CCW);
+    glDisable(0x3000);
     capturing = true; ++captured;
     if (++g_capturedTotal == 1) LogF("water: first reflection draw (plane %.0f)", g_activePlane);
     return true;
 }
 void WaterReflectionEndCapture() {
     capturing = false;
+    glDisable(0x3000);
     glFrontFace(GLenum(g_savedFront));
     g_target.Restore();
     VidState().consts |= kProj | kView;   // the next eye must not inherit mirror uniforms
 }
+bool WaterReflectionCullPlane(float& planeY) {
+    if (!Wanted() || !Cfg().waterReflections || reflFailed) return false;
+    if (!g_planeFrame || g_frame - g_planeFrame > 2) return false;
+    planeY = g_planeY;
+    return true;
+}
 void WaterReflectionProjection(mat4& projection, bool sky) {
-    projection = sky ? Mul4(g_proj, AffineToMat4(g_skyDelta)) : Mul4(g_obliqueProj, AffineToMat4(g_delta));
+    projection = Mul4(g_proj[g_capEye], AffineToMat4(sky ? g_skyDelta[g_capEye] : g_delta[g_capEye]));
 }
 
 void WaterPresent(bool paused) {
@@ -478,6 +505,8 @@ void WaterPresent(bool paused) {
         }
     }
     g_levelCount = 0;
+
+    // Once, a few seconds into the first reflection: what the mirror held.
     UpdateRings(dt, paused);
     checked = enabled = cleared = capturing = false;
     captured = 0;

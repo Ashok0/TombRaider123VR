@@ -31,6 +31,8 @@ namespace tr {
 // shader_init: true when the fragment source was patched (compile-checked by
 // the caller).
 bool WaterPatchShaders(const char* vertex, std::string& fragment);
+// Adds the reflection's water-plane clip distance to a world vertex shader.
+bool WaterPatchVertex(std::string& vertex);
 void WaterInvalidateProgram(uint32_t program);
 
 // ogl_draw, on the per-eye path, before the eye loop.
@@ -40,7 +42,11 @@ void WaterBeforeDraw();
 void WaterAfterValidate();
 
 // The mirrored third view, mirroring RifleScope's interface.
-bool WaterReflectionBeginCapture();
+// eye: 0 left, 1 right -- each eye has its own mirrored view.
+bool WaterReflectionBeginCapture(int eye);
+// The plane this frame's reflection will mirror in, for the room traversal
+// (PortalCull) to add what only the reflection can see. False when none.
+bool WaterReflectionCullPlane(float& planeY);
 void WaterReflectionEndCapture();
 bool WaterReflectionCapturing();
 void WaterReflectionProjection(mat4& projection, bool sky);

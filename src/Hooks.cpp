@@ -1372,13 +1372,16 @@ void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
         g_inDuplicate = false;
         RifleScopeEndCapture();
     }
-    // The water's mirrored view, under the same exclusions.
+    // The water's mirrored view, once per eye, under the same exclusions.
     if (IsWorldPass() && VidState().proj && !IsOrthoProjection(*VidState().proj) &&
-        !IsBypassPass() && !WorldInventoryActive() && WaterReflectionBeginCapture()) {
-        g_inDuplicate = true;
-        g_hDraw.Original<Fn_ogl_draw>()(mesh, firstIndex, count);
-        g_inDuplicate = false;
-        WaterReflectionEndCapture();
+        !IsBypassPass() && !WorldInventoryActive()) {
+        for (int eye = 0; eye < 2; ++eye) {
+            if (!WaterReflectionBeginCapture(eye)) break;
+            g_inDuplicate = true;
+            g_hDraw.Original<Fn_ogl_draw>()(mesh, firstIndex, count);
+            g_inDuplicate = false;
+            WaterReflectionEndCapture();
+        }
     }
     if (skyDepth) glDepthRange(oldDepthRange[0], oldDepthRange[1]);
 }

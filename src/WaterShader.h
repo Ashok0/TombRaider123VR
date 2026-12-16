@@ -57,7 +57,7 @@ inline const char* SurfaceSource() {
 uniform sampler2D uWaterScene;     // this frame's eye image, before any water
 uniform sampler2D uWaterDepth;     // ...and its depth
 uniform sampler2D uWaterReflect;   // the mirrored view, shared by both eyes
-uniform mat4 uWaterReflMatrix;     // world -> mirrored view clip space
+uniform mat4 uWaterReflMatrix[2];  // world -> each eye's mirrored clip space
 uniform vec4 uWaterInfo;           // plane y, reflection live, seconds, eye width px
 uniform vec4 uWaterView;           // 1/target width, 1/target height, near, far
 uniform vec4 uWaterParams;         // refraction, swell, reflection, live
@@ -146,12 +146,19 @@ void main() {
     // room's ambient light (above) or the deep water colour (below).
     vec3 reflected = below ? vec3(0.0036, 0.0169, 0.0231) : waterAmbient(reflect(-toEye, n));
     if (uWaterInfo.y > 0.5 && abs(world.y - uWaterInfo.x) < 64.0) {
-        vec4 c = uWaterReflMatrix * vec4(world, 1.0);
+        // This eye's mirror: the left or right half of the reflection target.
+        int eye = gl_FragCoord.x < uWaterInfo.w ? 0 : 1;
+        vec4 c = uWaterReflMatrix[eye] * vec4(world, 1.0);
         if (c.w > 1.0) {
             vec2 ruv = c.xy / c.w * 0.5 + 0.5 + bend * (0.035 * falloff);
-            vec4 mirror = texture(uWaterReflect, clamp(ruv, vec2(0.001), vec2(0.999)));
+            vec2 eyeUv = vec2((clamp(ruv.x, 0.002, 0.998) + float(eye)) * 0.5, clamp(ruv.y, 0.001, 0.999));
+            vec4 mirror = texture(uWaterReflect, eyeUv);
             float edge = smoothstep(0.0, 0.05, min(min(ruv.x, 1.0 - ruv.x), min(ruv.y, 1.0 - ruv.y)));
-            reflected = mix(reflected, mirror.rgb, clamp(mirror.a, 0.0, 1.0) * edge);
+            // The target clears to transparent black; room geometry does not
+            // always write alpha, so anything lit counts as covered.
+            float covered = max(clamp(mirror.a, 0.0, 1.0),
+                                smoothstep(0.0, 0.004, max(mirror.r, max(mirror.g, mirror.b))));
+            reflected = mix(reflected, mirror.rgb, covered * edge);
         }
     }
 
@@ -160,7 +167,8 @@ void main() {
         // Outside Snell's window (about 49 degrees) the surface is a mirror.
         F = max(1.0 - smoothstep(0.6, 0.72, NdotV), 0.03);
     } else {
-        float F0 = 0.03 + 0.05 * uWaterParams.z;
+        // A touch above real water (0.02), so surroundings read from above.
+        float F0 = 0.04 + 0.10 * uWaterParams.z;
         F = clamp((F0 + (1.0 - F0) * pow(1.0 - NdotV, 4.0)) * (0.5 + 0.5 * uWaterParams.z), 0.0, 1.0);
     }
     vec3 colour = mix(refracted, reflected, F);
@@ -240,6 +248,32 @@ inline bool PatchCaustics(std::string& fragment) {
 inline bool Patch(const std::string& vertex, std::string& fragment) {
     if (PatchSurface(vertex, fragment)) return true;
     return PatchCaustics(fragment);
+}
+
+// The reflection's water-plane clip. An oblique near plane tilts the far plane
+// too, and looking along the water that tilt cut the whole skyline away; a user
+// clip distance removes exactly what lies beyond the water and nothing else.
+// `p` is the camera-relative world position (vWorldPos = p.xyz + camera), so
+// world Y is p.y + uViewMatrix[1].w. uWaterClip = (sign, offset): the distance
+// is sign * worldY + offset. GL_CLIP_DISTANCE0 is enabled only while the
+// mirrored view draws a program that has the uniform.
+inline const char* ClipAnchor() {
+    return "gl_Position = ((uProjMatrix) * (vec4(dot(uViewMatrix[0].xyz, (p).xyz), "
+           "dot(uViewMatrix[1].xyz, (p).xyz), dot(uViewMatrix[2].xyz, (p).xyz), (p).w)));";
+}
+inline bool PatchClip(std::string& vertex) {
+    if (vertex.find("uWaterClip") != std::string::npos) return false;
+    const std::string anchor = ClipAnchor();
+    const size_t at = vertex.find(anchor);
+    if (at == std::string::npos || vertex.find(anchor, at + 1) != std::string::npos) return false;
+    const size_t main = vertex.find("void main");
+    if (main == std::string::npos || main > at) return false;
+    std::string v = vertex;
+    v.insert(at + anchor.size(),
+             "\n    gl_ClipDistance[0] = uWaterClip.x * (p.y / p.w + uViewMatrix[1].w) + uWaterClip.y;");
+    v.insert(main, "uniform vec4 uWaterClip;\n");
+    vertex = std::move(v);
+    return true;
 }
 
 } // namespace water

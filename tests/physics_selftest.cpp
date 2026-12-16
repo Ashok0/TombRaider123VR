@@ -3,7 +3,7 @@
 #include "../src/BoneSkin.cpp"
 #include "../src/EnhancedEffects.cpp"
 // The water runtime is not under test here; BoneSkin only forwards to it.
-namespace tr { bool WaterPatchShaders(const char*, std::string&) { return false; } void WaterInvalidateProgram(uint32_t) {} }
+namespace tr { bool WaterPatchShaders(const char*, std::string&) { return false; } void WaterInvalidateProgram(uint32_t) {} bool WaterPatchVertex(std::string&) { return false; } }
 #include "../src/FirstPersonStabilization.h"
 #include "../src/FirstPersonVisibility.h"
 #include <fstream>
