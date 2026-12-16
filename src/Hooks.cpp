@@ -107,6 +107,7 @@
 #include "BulletDecals.h"
 #include "RifleScope.h"
 #include "WetDrips.h"
+#include "WaterEffects.h"
 #include "WristHud.h"
 #include "HeadAudio.h"
 #include "VRSystem.h"
@@ -610,6 +611,7 @@ void __cdecl Detour_validate_draw() {
             DynamicBonesRestoreDraw();
             BoneSkinAfterValidate(jointApplied);
             EnhancedEffectsAfterValidate();
+            WaterAfterValidate();
         }
     } physicsDrawGuard;
 
@@ -617,6 +619,22 @@ void __cdecl Detour_validate_draw() {
     // still clears uniforms left by an eye-view draw using the same shader.
     if (FirstPersonShadowPass()) {
         g_hValidateDraw.Original<Fn_validate_draw>()();
+        return;
+    }
+
+    // The water's mirrored view: the reflected head's projection over the
+    // engine's own view, into the reflection target (see WaterEffects.h).
+    if (WaterReflectionCapturing()) {
+        auto& state=VidState();
+        if (state.proj) {
+            const mat4 saved=*state.proj;
+            WaterReflectionProjection(*state.proj,SkyInfinity());
+            state.consts|=kProj|kView;
+            g_hValidateDraw.Original<Fn_validate_draw>()();
+            *state.proj=saved;
+            state.consts|=kProj|kView;
+        } else g_hValidateDraw.Original<Fn_validate_draw>()();
+        WaterReflectionCaptureViewport();
         return;
     }
 
@@ -1333,6 +1351,8 @@ void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
         return;
     }
 
+    // The first water surface of the frame copies the eye image it refracts.
+    WaterBeforeDraw();
     g_inDuplicate = true;
     for (int eye = 0; eye < 2; ++eye) {
         g_currentEye = eye;
@@ -1351,6 +1371,14 @@ void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
         g_hDraw.Original<Fn_ogl_draw>()(mesh, firstIndex, count);
         g_inDuplicate = false;
         RifleScopeEndCapture();
+    }
+    // The water's mirrored view, under the same exclusions.
+    if (IsWorldPass() && VidState().proj && !IsOrthoProjection(*VidState().proj) &&
+        !IsBypassPass() && !WorldInventoryActive() && WaterReflectionBeginCapture()) {
+        g_inDuplicate = true;
+        g_hDraw.Original<Fn_ogl_draw>()(mesh, firstIndex, count);
+        g_inDuplicate = false;
+        WaterReflectionEndCapture();
     }
     if (skyDepth) glDepthRange(oldDepthRange[0], oldDepthRange[1]);
 }
@@ -1658,6 +1686,7 @@ void __cdecl Detour_ogl_present() {
     BulletDecalsPresent(FmvActive()); // also into the MP5 scope lens
     RifleScopePresent();
     WetDripsPresent(FmvActive());
+    WaterPresent(InInventory() || FmvActive());
     HeadAudioUpdate();
 
     if (Cfg().eyeMarkers) Stereo().MarkEyes();
@@ -1755,6 +1784,7 @@ void RemoveHooks() {
     BulletDecalsShutdown();
     RifleScopeShutdown();
     WetDripsShutdown();
+    WaterShutdown();
     HeadAudioShutdown();
     GamepadShutdown();
     FirstPersonShutdown();

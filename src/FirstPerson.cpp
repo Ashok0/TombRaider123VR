@@ -1406,6 +1406,7 @@ int g_transitionHand=-1;
 
 // Lara's own HD body draw (not other creatures) carries the wet sheen.
 const uint8_t* g_wetSkinItem=nullptr;
+bool g_drawingLaraHair=false;
 struct WetSkinScope {
     const uint8_t* saved;
     explicit WetSkinScope(const void* item):saved(g_wetSkinItem) {
@@ -1575,6 +1576,7 @@ void __cdecl Detour_DrawHair(int32_t arg) {
         ++g_hairSkips;
         return;
     }
+    struct HairScope { HairScope() { g_drawingLaraHair=true; } ~HairScope() { g_drawingLaraHair=false; } } hair;
     g_hDrawHair.Original<Fn_DrawHair>()(arg);
 }
 
@@ -6595,6 +6597,7 @@ void FirstPersonAimCheckHole(const float point[3]) {
          std::sqrt(Dot(miss,miss))*100/units,-miss.y*100/units);
 }
 bool FirstPersonDrawingTrackedArms() { return g_renderArm>=0 || g_transitionHand>=0; }
+bool FirstPersonDrawingLara() { return g_wetSkinItem!=nullptr || g_drawingLaraHair; }
 bool FirstPersonRifleScopePose(motiongun::Frame& lens,motiongun::Frame& camera,float* radiusMetres) {
     using namespace motiongun;
     if (!Cfg().firstPersonRifleScope || !g_boundDll || g_boundDll->module[4]!=L'3' ||

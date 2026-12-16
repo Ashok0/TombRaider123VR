@@ -21,6 +21,15 @@ struct Config {
     float wetDripSeconds = 30.f;    // how long until she is dry
     float wetDripAmount = 1.f;      // drip rate multiplier, 0..4
     float wetSkin = 1.f;            // wet sheen strength while drying, 0..2
+    // Water: real-time reflections, refraction, rings around Lara, caustics.
+    bool  waterEffects = true;           // master switch (shaders are patched at startup)
+    bool  waterReflections = true;       // the mirrored extra view
+    float waterReflectionScale = 0.5f;   // its height as a fraction of an eye, 0.2..1
+    float waterReflectionStrength = 1.f; // 0..3
+    float waterRefraction = 1.f;         // bending of the view through the surface, 0..3
+    float waterWaves = 1.f;              // swell height, 0..3
+    bool  waterRipples = true;           // rings around Lara and tracked hands
+    float waterCaustics = 1.f;           // light net under the surface, 0..3 (0 = native shimmer)
     bool  headRelativeAudio = true; // Pan and attenuate sounds from the headset, not the game camera.
 
     // Mono head-tracking bring-up mode.

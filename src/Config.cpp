@@ -210,6 +210,14 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.wetDripSeconds=std::clamp(GetFloat(L"WetDripSeconds",g_cfg.wetDripSeconds,ini),1.f,600.f);
     g_cfg.wetDripAmount=std::clamp(GetFloat(L"WetDripAmount",g_cfg.wetDripAmount,ini),0.f,4.f);
     g_cfg.wetSkin=std::clamp(GetFloat(L"WetSkin",g_cfg.wetSkin,ini),0.f,2.f);
+    g_cfg.waterEffects=GetBool(L"WaterEffects",g_cfg.waterEffects,ini);
+    g_cfg.waterReflections=GetBool(L"WaterReflections",g_cfg.waterReflections,ini);
+    g_cfg.waterReflectionScale=std::clamp(GetFloat(L"WaterReflectionScale",g_cfg.waterReflectionScale,ini),.2f,1.f);
+    g_cfg.waterReflectionStrength=std::clamp(GetFloat(L"WaterReflectionStrength",g_cfg.waterReflectionStrength,ini),0.f,3.f);
+    g_cfg.waterRefraction=std::clamp(GetFloat(L"WaterRefraction",g_cfg.waterRefraction,ini),0.f,3.f);
+    g_cfg.waterWaves=std::clamp(GetFloat(L"WaterWaves",g_cfg.waterWaves,ini),0.f,3.f);
+    g_cfg.waterRipples=GetBool(L"WaterRipples",g_cfg.waterRipples,ini);
+    g_cfg.waterCaustics=std::clamp(GetFloat(L"WaterCaustics",g_cfg.waterCaustics,ini),0.f,3.f);
     g_cfg.headRelativeAudio   = GetBool (L"HeadRelativeAudio",  g_cfg.headRelativeAudio,  ini);
 
     // Mode=mono | stereo

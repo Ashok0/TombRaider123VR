@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 44262 bytes, 913 lines.
+// Source: TombRaiderVR.ini, 45079 bytes, 930 lines.
 #pragma once
 
 namespace tr {
@@ -50,6 +50,23 @@ WetDripAmount=1.0
 ; WetSkin: strength of the wet sheen on her skin and clothes while she dries
 ; (0 = off, up to 2).
 WetSkin=1.0
+; Water surfaces mirror what stands around them, bend the view through them
+; and ripple around Lara, and a net of light plays under the surface.
+; WaterEffects=0 restores the original water (takes effect on restart).
+; WaterReflections draws the scene once more, mirrored, whenever water is in
+; view; WaterReflectionScale (0.2-1) is its resolution as a fraction of an eye
+; -- lower it if water costs too much frame rate. WaterReflectionStrength,
+; WaterRefraction, WaterWaves and WaterCaustics range 0-3 (WaterCaustics=0
+; keeps the original underwater shimmer). WaterRipples: rings around Lara and
+; your hands where they break the surface.
+WaterEffects=1
+WaterReflections=1
+WaterReflectionScale=0.5
+WaterReflectionStrength=1.0
+WaterRefraction=1.0
+WaterWaves=1.0
+WaterRipples=1
+WaterCaustics=1.0
 ; Sounds pan with your head: left/right and distance come from where the
 ; headset is and which way it faces, not the game camera. 0 = native panning.
 HeadRelativeAudio=1
@@ -310,7 +327,8 @@ SkyAtInfinity=1
 ; headset. Her head's own animated pitch and roll are discarded on purpose, so
 ; an animation that tilts her head cannot tilt your horizon.
 ;
-; The game always starts in its original third-person view. Press Y + LT to
+)INI"
+           R"INI(; The game always starts in its original third-person view. Press Y + LT to
 ; toggle this complete first-person camera, roomscale, rotation and directional
 ; movement package during play. FirstPerson is retained only so old INI files
 ; remain readable; its value no longer changes the startup view.
@@ -325,8 +343,7 @@ FirstPerson=0
 ; Raise -Y if the view feels too low; increase +Z to move the body farther back
 ; relative to the viewpoint, or decrease it to move the body forward.
 ;
-)INI"
-           R"INI(; A joint index that is not the head is caught: if the resolved point lands
+; A joint index that is not the head is caught: if the resolved point lands
 ; more than four sectors from Lara the frame falls back to the game camera and
 ; the log says so.
 FirstPersonJoint=14
@@ -615,7 +632,8 @@ Ortho3DSlabMetres=0.5
 
 ; Distance in metres for full-screen passes that bypass uProjMatrix entirely.
 ; Five of the engine's shaders write gl_Position = vec4(aCoord, 1.0) -- straight
-; to clip space, no matrix at all -- and pre-rendered video runs through that
+)INI"
+           R"INI(; to clip space, no matrix at all -- and pre-rendered video runs through that
 ; path. No matrix can move them, so the viewport is shifted per eye instead.
 ; 0 disables the shift entirely.
 VideoDepthMetres=6.0
@@ -630,8 +648,7 @@ VideoLockToHead=0
 ; projected and the viewport fitted to their bounding box, which gives correct
 ; position and perspective SIZE. What is left is keystone -- an off-axis quad
 ; should go trapezoidal and a bounding box stays rectangular -- and that error
-)INI"
-           R"INI(; grows with width. 50-70 is a good cinema size; above ~90 it shows at the edges.
+; grows with width. 50-70 is a good cinema size; above ~90 it shows at the edges.
 VideoSizeDegrees=60.0
 
 ; 1 = capture the video pass into an offscreen texture and replay it as a REAL

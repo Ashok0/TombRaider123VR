@@ -128,6 +128,7 @@
     <ClCompile Include="src\BulletDecals.cpp" />
     <ClCompile Include="src\RifleScope.cpp" />
     <ClCompile Include="src\WetDrips.cpp" />
+    <ClCompile Include="src\WaterEffects.cpp" />
     <ClCompile Include="src\WristHud.cpp" />
     <ClCompile Include="src\HeadAudio.cpp" />
     <ClCompile Include="src\SceneCamera.cpp" />

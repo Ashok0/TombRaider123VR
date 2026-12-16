@@ -85,6 +85,8 @@ bool FirstPersonSceneEye(int32_t out[3]);
 bool FirstPersonRifleScopePose(motiongun::Frame& lens,motiongun::Frame& camera,float* radiusMetres=nullptr);
 // Lara's controller-driven arms/hands are drawing (kept out of the scope image).
 bool FirstPersonDrawingTrackedArms();
+// Inside Lara's own body or braid draw (HD models).
+bool FirstPersonDrawingLara();
 // Aim diagnostics: log a new bullet hole against the last traced shot.
 void FirstPersonAimCheckHole(const float point[3]);
 // Returns true when physical Y was consumed to holster first-person guns.

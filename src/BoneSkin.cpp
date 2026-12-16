@@ -12,6 +12,7 @@
 #include "WristCap.h"
 #include "EnhancedEffects.h"
 #include "WetSkinShader.h"
+#include "WaterEffects.h"
 
 #include <windows.h>
 #include <cmath>
@@ -267,6 +268,16 @@ void __fastcall Detour_shader_init(Shader* shader, int cull, int fvf,
             } else Log("wetskin: shader rejected; retaining previous shader");
         }
     }
+    // Water surface and underwater caustics (WaterShader.h).
+    std::string waterFs;
+    if(c.enabled && useVs && useFs) {
+        waterFs=useFs;
+        if(WaterPatchShaders(useVs,waterFs)) {
+            gl::Load();
+            if(gl::LoadedShaderApi() && HandProgramCompiles(useVs,waterFs)) useFs=waterFs.c_str();
+            else Log("water: shader rejected; retaining the native water shader");
+        }
+    }
     original(shader, cull, fvf, useVs, useFs);
 
     // shader_init just gave this Shader a fresh program. If the name is being
@@ -275,6 +286,7 @@ void __fastcall Detour_shader_init(Shader* shader, int cull, int fvf,
     if (shader) {
         InvalidateProgram(shader->id);
         EnhancedEffectsInvalidateProgram(shader->id);
+        WaterInvalidateProgram(shader->id);
     }
 }
 
