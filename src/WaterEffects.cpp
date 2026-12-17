@@ -285,6 +285,7 @@ struct Program {
     int kind = kUnknown;
     GLint params = -1, info = -1, view = -1, refl = -1, rings = -1, scene = -1, depth = -1, reflect = -1;
     GLint caustics = -1, clip = -1;
+    bool lara = false;
     uint64_t frame = 0;
 };
 constexpr uint32_t kMaxProgram = 4096;
@@ -411,9 +412,13 @@ void WaterAfterValidate() {
         }
     }
     if (p.kind == kCaustic) {
-        if (p.frame == g_frame) return;
+        // Lara's curved body catches the full net as hot white bands; give her
+        // a gentle shimmer instead (the program is shared, so set it per draw).
+        const bool lara = FirstPersonDrawingLara();
+        if (p.frame == g_frame && p.lara == lara) return;
         p.frame = g_frame;
-        const float v[4] = { Wanted() ? std::clamp(Cfg().waterCaustics, 0.0f, 3.0f) : 0.0f,
+        p.lara = lara;
+        const float v[4] = { Wanted() ? std::clamp(Cfg().waterCaustics, 0.0f, 3.0f) * (lara ? 0.25f : 1.0f) : 0.0f,
                              float(std::fmod(g_seconds, 2048.0)), 0.0f, 0.0f };
         gl::Uniform4fv(p.caustics, 1, v);
         if (!g_loggedCaustics && v[0] > 0.0f) { g_loggedCaustics = true; Log("water: caustics live"); }

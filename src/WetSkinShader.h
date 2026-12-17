@@ -42,7 +42,7 @@ inline bool Patch(std::string& vertex,std::string& fragment) {
         float wetNV = max(dot(wetN, wetV), 0.0);
         // Soaked skin and cloth are darker and slightly more saturated.
         float wetLuma = dot(d.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 wetBase = max(mix(vec3(wetLuma), d.rgb, 1.25), vec3(0.0)) * 0.7;
+        vec3 wetBase = max(mix(vec3(wetLuma), d.rgb, 1.15), vec3(0.0)) * 0.72;
         d.rgb = mix(d.rgb, wetBase, min(wet, 1.0));
         // A thin water film: tight highlights from the scene lights. TR1-3
         // lights fall off steeply, so keep a floor under the attenuation.
@@ -61,26 +61,26 @@ inline bool Patch(std::string& vertex,std::string& fragment) {
         vec3 wetH = normalize(vec3(0.0, -1.0, 0.0) + wetV);
         float wetTop = pow(max(dot(wetN, wetH), 0.0), 32.0) * wetAmbL;
         // ...and a Fresnel sheen of the surroundings at grazing angles.
-        float wetF = 0.04 + 0.96 * pow(1.0 - wetNV, 4.0);
+        float wetF = 0.02 + 0.3 * pow(1.0 - wetNV, 5.0);
         // TR1-3 ambient is often strongly tinted (blue rooms): reflect it half
         // desaturated so wet cloth does not take on a coloured glow.
         vec3 wetEnv = getAmbient(reflect(-wetV, wetN));
         wetEnv = mix(vec3(dot(wetEnv, vec3(0.333))), wetEnv, 0.5) * wetF;
-        // Full-strength film, but with a knee: up to 0.5 passes untouched and
-        // only the excess is compressed (never past 1.0), so the occasional
+        // A subtle film with a knee: up to 0.12 passes untouched and
+        // only the excess is compressed (never past 0.24), so the occasional
         // hot spot under a bright or coloured light cannot wash cloth to white.
         // The film is mostly the colour of water, not of the light: keep only
         // a hint of the light/room tint, otherwise blue lights and rooms put a
         // blue glow on pale cloth (the training outfit). The knee works on the
         // film's brightness, so it cannot let one channel run away either.
-        vec3 wetAdd = (wetSpec * 4.0 + vec3(wetTop) * 1.5 + wetEnv * 2.0) * wet;
+        vec3 wetAdd = (wetSpec * 1.1 + vec3(wetTop) * 0.38 + wetEnv * 0.45) * wet;
         // Average and peak, not perceived luminance: luminance weighs blue at
         // only 0.114, so a strong blue light slipped under the knee and glowed.
         float wetAddA = dot(wetAdd, vec3(1.0 / 3.0));
         wetAdd = mix(vec3(wetAddA), wetAdd, 0.2);
         float wetAddM = max(wetAdd.r, max(wetAdd.g, wetAdd.b));
-        float wetOver = max(wetAddM - 0.5, 0.0);
-        float wetKnee = min(wetAddM, 0.5) + wetOver / (1.0 + wetOver / 0.5);
+        float wetOver = max(wetAddM - 0.12, 0.0);
+        float wetKnee = min(wetAddM, 0.12) + wetOver / (1.0 + wetOver / 0.12);
         d.rgb += wetAdd * (wetKnee / max(wetAddM, 1e-4));
     }
 )GLSL");
