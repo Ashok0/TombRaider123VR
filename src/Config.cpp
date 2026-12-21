@@ -218,6 +218,22 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.waterWaves=std::clamp(GetFloat(L"WaterWaves",g_cfg.waterWaves,ini),0.f,3.f);
     g_cfg.waterRipples=GetBool(L"WaterRipples",g_cfg.waterRipples,ini);
     g_cfg.waterCaustics=std::clamp(GetFloat(L"WaterCaustics",g_cfg.waterCaustics,ini),0.f,3.f);
+    g_cfg.parallax=GetBool(L"Parallax",g_cfg.parallax,ini);
+    g_cfg.parallaxDepth=std::clamp(GetFloat(L"ParallaxDepth",g_cfg.parallaxDepth,ini),0.f,64.f);
+    g_cfg.parallaxDistance=std::clamp(GetFloat(L"ParallaxDistance",g_cfg.parallaxDistance,ini),512.f,32768.f);
+    g_cfg.parallaxShade=std::clamp(GetFloat(L"ParallaxShade",g_cfg.parallaxShade,ini),0.f,1.f);
+    g_cfg.parallaxMaps=GetBool(L"ParallaxMaps",g_cfg.parallaxMaps,ini);
+    g_cfg.parallaxStrength=std::clamp(GetFloat(L"ParallaxStrength",g_cfg.parallaxStrength,ini),0.f,200.f);
+    g_cfg.parallaxOutline=std::clamp(GetFloat(L"ParallaxOutline",g_cfg.parallaxOutline,ini),0.f,200.f);
+    g_cfg.parallaxBrickOffset=std::clamp(GetFloat(L"ParallaxBrickOffset",g_cfg.parallaxBrickOffset,ini),-200.f,200.f);
+    g_cfg.parallaxRockOffset=std::clamp(GetFloat(L"ParallaxRockOffset",g_cfg.parallaxRockOffset,ini),-200.f,200.f);
+    g_cfg.parallaxSmoothOffset=std::clamp(GetFloat(L"ParallaxSmoothOffset",g_cfg.parallaxSmoothOffset,ini),-200.f,200.f);
+    g_cfg.parallaxDecals=std::clamp(GetFloat(L"ParallaxDecals",g_cfg.parallaxDecals,ini),0.f,1.f);
+    g_cfg.parallaxObjects=GetBool(L"ParallaxObjects",g_cfg.parallaxObjects,ini);
+    g_cfg.parallaxWetGlints=std::clamp(GetFloat(L"ParallaxWetGlints",g_cfg.parallaxWetGlints,ini),0.f,3.f);
+    g_cfg.parallaxWetBand=std::clamp(GetFloat(L"ParallaxWetBand",g_cfg.parallaxWetBand,ini),16.f,2048.f);
+    g_cfg.parallaxDebug=std::clamp(std::round(GetFloat(L"ParallaxDebug",g_cfg.parallaxDebug,ini)),0.f,2.f);
+    g_cfg.parallaxDepthWrite=GetBool(L"ParallaxDepthWrite",g_cfg.parallaxDepthWrite,ini);
     g_cfg.headRelativeAudio   = GetBool (L"HeadRelativeAudio",  g_cfg.headRelativeAudio,  ini);
 
     // Mode=mono | stereo

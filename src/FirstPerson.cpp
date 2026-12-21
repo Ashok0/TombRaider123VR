@@ -1,4 +1,5 @@
 #include "FirstPerson.h"
+#include "Parallax.h"
 #include "WetDrips.h"
 #include "SwitchPosePath.h"
 #include "ButtonTouch.h"
@@ -1416,8 +1417,24 @@ struct WetSkinScope {
     ~WetSkinScope() { g_wetSkinItem=saved; }
 };
 
+// Parallax on scenery objects only: anything that cannot be targeted (doors,
+// blocks, crates, statues -- the engine marks them with DONT_TARGET hit
+// points), never Lara or a creature, alive or dead.
+struct ParallaxItemScope {
+    int previous;
+    explicit ParallaxItemScope(const void* item) {
+        const auto* it=static_cast<const uint8_t*>(item);
+        const bool lara=it && g_boundDll && g_boundBase && it==*Ptr<uint8_t*>(g_boundDll->laraItem);
+        const int hp=it ? *reinterpret_cast<const int16_t*>(it+off::item_hit_points) : 0;
+        const int object=it ? *reinterpret_cast<const int16_t*>(it+off::item_object_number) : -1;
+        previous=ParallaxBeginItemDraw(it && !lara && hp==-16384,object,hp);
+    }
+    ~ParallaxItemScope() { ParallaxEndItemDraw(previous); }
+};
+
 void __cdecl Detour_DrawCreatureHD(void* item, int32_t useMeshBits) {
     const WetSkinScope wetSkin(item);
+    const ParallaxItemScope parallaxItem(item);
     if (DrawingNativeShadow()) {
         g_shadowSkinScope=true;g_shadowSkinReady=false;
         g_shadowMeshBits=useMeshBits && item ?
@@ -5695,6 +5712,10 @@ void __cdecl Detour_GenerateW2V(PHD_3DPOS* pose) {
         g_mountCamera.Reset();
         UpdateInventorySceneCamera(*pose);
         g_hGenerateW2V.Original<Fn_GenerateW2V>()(pose);
+        // The paused world behind the ring: its camera drives parallax, water
+        // reflections and bullet holes, as in play. Never the ring's own camera.
+        if (InventorySceneDrawing() && g_boundDll->w2vMatrix)
+            SceneCameraCapture(Ptr<int32_t>(g_boundDll->w2vMatrix));
         return;
     }
     if (pose && IsSceneCall(caller)) {

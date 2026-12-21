@@ -1,0 +1,17 @@
+; keep comment
+[VR]
+ValveIndexControllers=0
+ValveIndexGripPress=0.63
+ValveIndexGripRelease=0.31
+DpadShift=0
+FirstPersonTurnDegreesPerSecond=123
+FirstPersonMotionGunPitchDegrees=-17
+ParallaxStrength=30
+ParallaxOutline=50
+ParallaxDebug=0
+WristHud=1
+VRBrighterColors=0
+HybridModernTankControls=0
+FirstPersonBodyForwardCm=-7
+[Other]
+Custom=77

@@ -602,7 +602,7 @@ void __cdecl Detour_PrintRoomsList() {
     // nothing under the water is pulled in.
     g_mirrorLive = false;
     float planeY = 0.0f;
-    if (WaterReflectionCullPlane(planeY) && !InInventory() && !InTitle()) {
+    if (WaterReflectionCullPlane(planeY) && !InTitle()) {
         Ctx mc;
         mc.m            = MirrorTransform(cx.m, planeY);
         mc.rooms        = cx.rooms;

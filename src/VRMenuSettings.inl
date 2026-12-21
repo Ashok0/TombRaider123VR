@@ -7,7 +7,10 @@ const std::array<Setting,SettingCount>& Settings() {
         {L"HybridModernTankControls",L"Hybrid Modern/Tank Controls",0,1,1,true,[]{return Cfg().hybridModernTankControls ? 1.f : 0.f;}},
         {L"FirstPersonBodyForwardCm",L"Body Position",-20,20,1,false,[]{return Cfg().firstPersonBodyForwardCm;}},
         {L"FirstPersonArmLengthPercent",L"Arm Length",80,120,1,false,[]{return Cfg().firstPersonArmLengthPercent;}},
-        {L"WristHud",L"Hand HUD",0,1,1,true,[]{return Cfg().wristHud ? 1.f : 0.f;}}
+        {L"WristHud",L"Hand HUD",0,1,1,true,[]{return Cfg().wristHud ? 1.f : 0.f;}},
+        {L"ParallaxStrength",L"Parallax Strength",0,200,10,false,[]{return Cfg().parallaxStrength;}},
+        {L"ParallaxOutline",L"Parallax Outlines",0,200,10,false,[]{return Cfg().parallaxOutline;}},
+        {L"ParallaxDebug",L"Parallax Debug",0,2,1,false,[]{return Cfg().parallaxDebug;}}
     }};
     return settings;
 }
@@ -61,7 +64,11 @@ bool SaveSettings(const Values& values,const Values& original,std::wstring& erro
     if(values[4]!=original[4]) g_cfg.firstPersonArmLengthPercent=values[4];
     // WristHudUpdate hooks or unhooks on its next frame.
     if(values[5]!=original[5]) g_cfg.wristHud=values[5]!=0;
-    Log("VR Options saved; colors, hybrid controls, body position, arm length and hand HUD apply immediately; controller type requires restart");
+    // Uploaded per draw, so it applies on the next frame.
+    if(values[6]!=original[6]) g_cfg.parallaxStrength=values[6];
+    if(values[7]!=original[7]) g_cfg.parallaxOutline=values[7];
+    if(values[8]!=original[8]) g_cfg.parallaxDebug=values[8];
+    Log("VR Options saved; colors, hybrid controls, body position, arm length, hand HUD and parallax apply immediately; controller type requires restart");
     return true;
 }
 }

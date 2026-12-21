@@ -13,6 +13,7 @@
 #include "EnhancedEffects.h"
 #include "WetSkinShader.h"
 #include "WaterEffects.h"
+#include "Parallax.h"
 
 #include <windows.h>
 #include <cmath>
@@ -268,6 +269,19 @@ void __fastcall Detour_shader_init(Shader* shader, int cull, int fvf,
             } else Log("wetskin: shader rejected; retaining previous shader");
         }
     }
+    // Parallax on plain room surfaces (ParallaxShader.h).
+    std::string parallaxFs;
+    if(c.enabled && useVs && useFs) {
+        parallaxFs=useFs;
+        if(ParallaxPatchShader(parallaxFs)) {
+            gl::Load();
+            if(gl::LoadedShaderApi() && HandProgramCompiles(useVs,parallaxFs)) {
+                useFs=parallaxFs.c_str();
+                static int parallaxPatched=0;
+                if(++parallaxPatched==1) Log("parallax: added to room surface shaders");
+            } else Log("parallax: shader rejected; retaining previous shader");
+        }
+    }
     // Water surface and underwater caustics (WaterShader.h).
     std::string waterFs;
     if(c.enabled && useVs && useFs) {
@@ -300,6 +314,7 @@ void __fastcall Detour_shader_init(Shader* shader, int cull, int fvf,
         InvalidateProgram(shader->id);
         EnhancedEffectsInvalidateProgram(shader->id);
         WaterInvalidateProgram(shader->id);
+        ParallaxInvalidateProgram(shader->id);
     }
 }
 

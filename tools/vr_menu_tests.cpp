@@ -18,12 +18,50 @@ int main() {
     const std::wstring ini=std::wstring(cwd)+L"\\vr-menu-test.ini";
     { std::ofstream f("vr-menu-test.ini");f<<"; keep comment\n[VR]\nValveIndexControllers=0\nValveIndexGripPress=0.63\nValveIndexGripRelease=0.31\nDpadShift=0\nFirstPersonTurnDegreesPerSecond=123\nFirstPersonMotionGunPitchDegrees=-17\n[Other]\nCustom=77\n"; }
     tr::LoadConfig(ini.c_str());
-    check(SettingCount==6 && std::wstring(Settings()[0].label)==L"Controller Type" &&
+    check(SettingCount==9 && std::wstring(Settings()[0].label)==L"Controller Type" &&
         std::wstring(Settings()[1].label)==L"Color Scheme" &&
         std::wstring(Settings()[2].label)==L"Hybrid Modern/Tank Controls" &&
         std::wstring(Settings()[3].label)==L"Body Position" &&
         std::wstring(Settings()[4].label)==L"Arm Length" &&
         std::wstring(Settings()[5].label)==L"Hand HUD","all six settings are exposed");
+    check(SettingCount==9 && std::wstring(Settings()[6].label)==L"Parallax Strength" &&
+        ReadSettings()[6]==30 && tr::Cfg().parallaxStrength==30,"Parallax Strength defaults to 30%");
+    check(std::wstring(Settings()[7].label)==L"Parallax Outlines" &&
+        ReadSettings()[7]==50 && tr::Cfg().parallaxOutline==50,"Parallax Outlines defaults to 50%");
+    {
+        auto before=ReadSettings(),lower=before;std::wstring err;lower[6]=60;
+        check(SaveSettings(lower,before,err) && ReadSettings()[6]==60 && tr::Cfg().parallaxStrength==60,
+              "Parallax Strength persists and applies immediately");
+        ControllerPage pp;pp.Open(false,false,false,0,100,true,60);pp.selected=6;
+        check(std::string(pp.Name(6))=="Parallax Strength" && std::string(pp.Value(6))=="60%" &&
+              pp.ChangedValue(0x80000000)==70 && pp.ChangedValue(0x40000000)==50 && pp.ChangedValue(0x100000)==30,
+              "Parallax Strength row steps by 10% and Select restores 30%");
+        pp.parallaxPercent=0;
+        check(std::string(pp.Value(6))=="Off" && pp.ChangedValue(0x40000000)==0,"0% reads Off and does not go below");
+        auto back=ReadSettings();back[6]=30;
+        check(SaveSettings(back,ReadSettings(),err) && ReadSettings()[6]==30,"Parallax Strength restores");
+        auto outline=ReadSettings();outline[7]=150;
+        check(SaveSettings(outline,ReadSettings(),err) && ReadSettings()[7]==150 && tr::Cfg().parallaxOutline==150,
+              "Parallax Outlines persists and applies immediately");
+        ControllerPage op;op.Open(false,false,false,0,100,true,30,150);op.selected=7;
+        check(std::string(op.Name(7))=="Parallax Outlines" && std::string(op.Value(7))=="150%" &&
+              op.ChangedValue(0x80000000)==160 && op.ChangedValue(0x100000)==50,"Parallax Outlines row steps and resets to 50%");
+        auto back2=ReadSettings();back2[7]=50;
+        check(SaveSettings(back2,ReadSettings(),err) && ReadSettings()[7]==50,"Parallax Outlines restores");
+        check(std::wstring(Settings()[8].label)==L"Parallax Debug" && ReadSettings()[8]==0 && tr::Cfg().parallaxDebug==0,
+              "Parallax Debug defaults to off");
+        auto dbg=ReadSettings();dbg[8]=1;
+        check(SaveSettings(dbg,ReadSettings(),err) && ReadSettings()[8]==1 && tr::Cfg().parallaxDebug==1,
+              "Parallax Debug persists and applies immediately");
+        ControllerPage dp;dp.Open(false,false,false,0,100,true,30,50,1);dp.selected=8;
+        check(std::string(dp.Name(8))=="Parallax Debug" && std::string(dp.Value(8))=="Surface Types" &&
+              dp.ChangedValue(0x80000000)==2 && dp.ChangedValue(0x40000000)==0 && dp.ChangedValue(0x100000)==0,
+              "Parallax Debug cycles Off/Surface Types/Depth Map and Select turns it off");
+        dp.debugMode=2;
+        check(std::string(dp.Value(8))=="Depth Map" && dp.ChangedValue(0x80000000)==0,"Depth Map wraps to Off");
+        auto dbg0=ReadSettings();dbg0[8]=0;
+        check(SaveSettings(dbg0,ReadSettings(),err) && ReadSettings()[8]==0,"Parallax Debug restores");
+    }
     check(tr::Cfg().wristHud && ReadSettings()[5]==1,"older INIs show the Hand HUD On by default");
     {
         auto before=ReadSettings(),off=before;std::wstring err;off[5]=0;
@@ -101,7 +139,12 @@ int main() {
     check(page.Input(0x80000000)==Action::Change && page.selected==1,"Right changes the selected color row");
     check(std::string(page.Message())=="Colors apply immediately","color row explains immediate application");
     check(page.Input(0x10000000)==Action::None && page.selected==0,"Up returns to Controller Type");
-    check(page.Input(0x10000000)==Action::None && page.selected==5,"Up from first row wraps to Hand HUD");
+    check(page.Input(0x10000000)==Action::None && page.selected==8,"Up from first row wraps to Parallax Debug");
+    check(page.Input(0x10000000)==Action::None && page.selected==7,"Up from Parallax Debug visits Parallax Outlines");
+    check(std::string(page.Message())=="Grid between bricks/planks. Select: 50%","Parallax Outlines row explains itself");
+    check(page.Input(0x10000000)==Action::None && page.selected==6,"Up from Parallax Outlines visits Parallax Strength");
+    check(std::string(page.Message())=="Inside bricks/planks; 0% = off. Select: 30%","Parallax Strength row explains itself");
+    check(page.Input(0x10000000)==Action::None && page.selected==5,"Up from Parallax Strength visits Hand HUD");
     check(std::string(page.Message())=="Health on left wrist, ammo on right hand","Hand HUD row explains itself");
     check(page.Input(0x10000000)==Action::None && page.selected==4,"Up from Hand HUD visits Arm Length");
     check(page.Input(0x10000000)==Action::None && page.selected==3,"Up from Arm Length visits Body Position");
@@ -126,6 +169,9 @@ int main() {
     check(page.Input(0x20100000)==Action::None && page.selected==3,"Down to body cannot reset it when Select arrives with navigation");
     check(page.Input(0x20000000)==Action::None && page.selected==4,"Down from the body setting visits Arm Length");
     check(page.Input(0x20000000)==Action::None && page.selected==5,"Down from Arm Length visits Hand HUD");
+    check(page.Input(0x20000000)==Action::None && page.selected==6,"Down from Hand HUD visits Parallax Strength");
+    check(page.Input(0x20000000)==Action::None && page.selected==7,"Down from Parallax Strength visits Parallax Outlines");
+    check(page.Input(0x20000000)==Action::None && page.selected==8,"Down from Parallax Outlines visits Parallax Debug");
     check(page.Input(0x20000000)==Action::None && page.selected==0,"Down wraps from the last setting");
     check(page.Input(0x20000000)==Action::None && page.selected==1,"Down visits color row");
     check(page.Input(0x20000000)==Action::None && page.selected==2,"Down visits hybrid row");

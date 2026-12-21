@@ -4,6 +4,7 @@
 #include "GL.h"
 #include "InlineHook.h"
 #include "Log.h"
+#include "Parallax.h"
 
 namespace tr {
 namespace effectruntime {
@@ -60,9 +61,11 @@ void __fastcall DetourUpscale(char* name, int unused, int layer) {
 void __fastcall DetourCreate(int slot) {
     ResetSlot(slot);
     create.Original<Create>()(slot);
+    ParallaxNoteTextureCreate(slot);
 }
 void __fastcall DetourUpdate(int slot, int layer, int mip, void* pixels) {
     update.Original<Update>()(slot, layer, mip, pixels);
+    ParallaxNoteTextureUpload(slot, layer, mip);
     if (mip != 0) return;
     // Classify only an upload actually performed by the native loader. Missing
     // or unsupported files cannot relabel an old layer. Unrelated uploads clear

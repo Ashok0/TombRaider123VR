@@ -47,6 +47,9 @@ bool WaterReflectionBeginCapture(int eye);
 // The plane this frame's reflection will mirror in, for the room traversal
 // (PortalCull) to add what only the reflection can see. False when none.
 bool WaterReflectionCullPlane(float& planeY);
+// The water level nearest the camera among recent surface draws (for wet
+// glints near the waterline). False when no water was drawn lately.
+bool WaterNearestLevel(float& levelY);
 void WaterReflectionEndCapture();
 bool WaterReflectionCapturing();
 void WaterReflectionProjection(mat4& projection, bool sky);

@@ -30,6 +30,22 @@ struct Config {
     float waterWaves = 1.f;              // swell height, 0..3
     bool  waterRipples = true;           // rings around Lara and tracked hands
     float waterCaustics = 1.f;           // light net under the surface, 0..3 (0 = native shimmer)
+    bool  parallax = true;               // depth from texture shading on room surfaces (restart)
+    float parallaxDepth = 36.f;          // deepest groove, world units (1024 = one block), 0..64
+    float parallaxDistance = 6144.f;     // fades out by this distance, world units
+    bool  parallaxMaps = true;           // depth maps built per texture page at load (else the live estimate)
+    float parallaxStrength = 30.f;       // VR Options "Parallax Strength": detail inside bricks/planks, percent 0..200 (0 = off)
+    float parallaxOutline = 50.f;        // VR Options "Parallax Outlines": the dark grid around them, percent 0..200
+    float parallaxBrickOffset = -10.f;   // percentage points added to the inner strength on bricks/blocks
+    float parallaxRockOffset = 15.f;     // ...on rough rock and cave walls
+    float parallaxSmoothOffset = -20.f;  // ...on smooth surfaces (metal, plaster)
+    float parallaxDecals = 1.f;          // depth painted signs/symbols keep, 0 (flat) .. 1
+    bool  parallaxObjects = true;        // doors, crates, push-blocks, statues (restart)
+    float parallaxWetGlints = 1.f;       // glints on wet surfaces near the waterline, 0 (off) .. 3
+    float parallaxWetBand = 200.f;       // how far above the water surfaces count as wet (world units)
+    float parallaxDebug = 0.f;           // VR Options "Parallax Debug": 0 off, 1 surface types, 2 depth map
+    bool  parallaxDepthWrite = true;     // grooves recede in the depth buffer (bullet marks follow them)
+    float parallaxShade = 0.4f;          // darkening at the bottom of grooves, 0..1
     bool  headRelativeAudio = true; // Pan and attenuate sounds from the headset, not the game camera.
 
     // Mono head-tracking bring-up mode.

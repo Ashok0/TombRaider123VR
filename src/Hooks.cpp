@@ -108,6 +108,7 @@
 #include "RifleScope.h"
 #include "WetDrips.h"
 #include "WaterEffects.h"
+#include "Parallax.h"
 #include "WristHud.h"
 #include "HeadAudio.h"
 #include "VRSystem.h"
@@ -612,6 +613,7 @@ void __cdecl Detour_validate_draw() {
             BoneSkinAfterValidate(jointApplied);
             EnhancedEffectsAfterValidate();
             WaterAfterValidate();
+            ParallaxAfterValidate();
         }
     } physicsDrawGuard;
 
@@ -1372,9 +1374,10 @@ void __cdecl Detour_ogl_draw(void* mesh, unsigned firstIndex, unsigned count) {
         g_inDuplicate = false;
         RifleScopeEndCapture();
     }
-    // The water's mirrored view, once per eye, under the same exclusions.
+    // The water's mirrored view, once per eye, under the same exclusions --
+    // and the paused world behind the inventory ring, but never the ring.
     if (IsWorldPass() && VidState().proj && !IsOrthoProjection(*VidState().proj) &&
-        !IsBypassPass() && !WorldInventoryActive()) {
+        !IsBypassPass() && !(WorldInventoryActive() && !InventorySceneDrawing())) {
         for (int eye = 0; eye < 2; ++eye) {
             if (!WaterReflectionBeginCapture(eye)) break;
             g_inDuplicate = true;
@@ -1690,6 +1693,7 @@ void __cdecl Detour_ogl_present() {
     RifleScopePresent();
     WetDripsPresent(FmvActive());
     WaterPresent(InInventory() || FmvActive());
+    ParallaxPresent();
     HeadAudioUpdate();
 
     if (Cfg().eyeMarkers) Stereo().MarkEyes();

@@ -2,7 +2,7 @@
 #include <array>
 #include <string>
 namespace tr::vrmenu {
-constexpr int SettingCount=6;
+constexpr int SettingCount=9;
 struct Setting {
     const wchar_t* key;
     const wchar_t* label;

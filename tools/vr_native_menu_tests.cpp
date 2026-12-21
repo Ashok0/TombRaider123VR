@@ -176,7 +176,7 @@ int main() {
     check(slot.page.hybrid && vrmenu::saved[2]==1 && vrmenu::saved[0]==1 && vrmenu::saved[1]==1,
         "hybrid change saves only its own value and updates the display");
     PreparePage6(slot);
-    check(Field<uint8_t>(slot.controllerMenu.data(),106)==4 && Field<uint8_t>(slot.controllerMenu.data(),107)==2,"TR6 native page exposes four settings and selects hybrid row");
+    check(Field<uint8_t>(slot.controllerMenu.data(),106)==vrmenu::SettingCount && Field<uint8_t>(slot.controllerMenu.data(),107)==2,"TR6 native page exposes every setting and selects hybrid row");
     for(int i=0;i<vrmenu::SettingCount;++i)
         check(slot.controllerOptions[i].next==(i+1<vrmenu::SettingCount ? &slot.controllerOptions[i+1] : nullptr) &&
             slot.controllerOptions[i].last==(i ? &slot.controllerOptions[i-1] : nullptr),"TR6 child row links are bounded and independent");
@@ -254,6 +254,21 @@ int main() {
         At<int16_t>(slot,300)=Slot::TextCount+1;DrawPage123(slot);ClearTexts(slot);
     }
     check(At<int16_t>(slot,300)==1,"repeated page visits do not exhaust the 64-slot native text pool");
+    {
+        // The ring's item name ("Controls") shares the page's spot: blank while
+        // the page is open, restored on close; a rewritten string is kept.
+        auto* ring=record(60,"Controls");auto* desc=record(61,"Configure");
+        for(int i=0;i<Slot::TextCount;++i) { slot.texts[i]=record(i+27,"old");strcpy_s(slot.textValues[i].data(),128,"old"); }
+        At<int16_t>(slot,300)=Slot::TextCount+3;
+        DrawPage123(slot);
+        check(Field<char*>(ring,72)[0]==0 && Field<char*>(desc,72)[0]==0,"open page hides the ring's Controls label");
+        check(slot.texts[1] && std::strstr(Field<char*>(slot.texts[1],72),"Controller Type"),"the page's own rows are not hidden");
+        strcpy_s(Field<char*>(desc,72),512,"Rewritten");
+        ClearTexts(slot);
+        check(std::strcmp(Field<char*>(ring,72),"Controls")==0,"closing the page restores the Controls label");
+        check(std::strcmp(Field<char*>(desc,72),"Rewritten")==0,"text the game rewrote meanwhile is not overwritten");
+        Field<uint32_t>(ring,0)=0;Field<uint32_t>(desc,0)=0;At<int16_t>(slot,300)=1;
+    }
     auto* background=record(13,"background");auto* highlight=record(15,"highlight");
     At<void*>(slot,extra.nativeTexts+13*8)=background;At<void*>(slot,extra.nativeTexts+15*8)=highlight;
     At<void*>(slot,extra.nativeTexts+16*8)=record(16,"left");At<void*>(slot,extra.nativeTexts+17*8)=record(17,"right");

@@ -53,6 +53,10 @@ struct Slot {
     static constexpr int TextCount=vrmenu::SettingCount+3; // heading, settings, navigation, help
     std::array<void*,TextCount> texts{};
     std::array<std::array<char,128>,TextCount> textValues{};
+    // Game text blanked while the TR1-3 page is open (the inventory ring's
+    // item name, "Controls", sits where the page draws), with its original.
+    std::array<std::array<char,512>,64> hiddenText{};
+    std::array<bool,64> hidden{};
     void* menu6=nullptr;
 };
 Slot g_slots[6];
@@ -65,7 +69,7 @@ template<class T> T& At(Slot& s,uint32_t rva) { return *reinterpret_cast<T*>(rei
 template<class T> T& Field(void* p,size_t off) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(p)+off); }
 uint32_t HookRva(const Slot& s) { return s.extra->options ? s.extra->options : s.row->title; }
 void OpenPage(Slot& s) {
-    const auto values=vrmenu::ReadSettings();s.page.Open(values[0]!=0,values[1]!=0,values[2]!=0,values[3],values[4],values[5]!=0);
+    const auto values=vrmenu::ReadSettings();s.page.Open(values[0]!=0,values[1]!=0,values[2]!=0,values[3],values[4],values[5]!=0,values[6],values[7],values[8]);
 }
 bool PageInput(Slot& s,uint64_t input) {
     if(s.page.Input(input)==vrmenu::Action::Change) {
@@ -74,7 +78,7 @@ bool PageInput(Slot& s,uint64_t input) {
         values[row]=s.page.ChangedValue(input);
         std::wstring error;
         s.page.saveFailed=!vrmenu::SaveSettings(values,original,error);
-        if(!s.page.saveFailed) { s.page.index=values[0]!=0;s.page.bright=values[1]!=0;s.page.hybrid=values[2]!=0;s.page.bodyForwardCm=values[3];s.page.armLengthPercent=values[4];s.page.handHud=values[5]!=0; }
+        if(!s.page.saveFailed) { s.page.index=values[0]!=0;s.page.bright=values[1]!=0;s.page.hybrid=values[2]!=0;s.page.bodyForwardCm=values[3];s.page.armLengthPercent=values[4];s.page.handHud=values[5]!=0;s.page.parallaxPercent=values[6];s.page.outlinePercent=values[7];s.page.debugMode=values[8]; }
     }
     return s.page.open;
 }
@@ -90,9 +94,7 @@ void DrawPage45(Slot& s) {
         Text45(s,-20,69+row*24.f,color,s.page.Value(row),2);
     }
     const float footer=69+vrmenu::SettingCount*24.f+5;
-    Text45(s,0,footer,2,"Up/Down: select   Left/Right: change");
-    Text45(s,0,footer+20,2,"Back: return");
-    Text45(s,0,footer+48,s.page.saveFailed ? 3 : 2,s.page.Message());
+    Text45(s,0,footer,s.page.saveFailed ? 3 : 2,s.page.Message());
 }
 
 template<int G> void* AddString(float x,float y,uint8_t color,const char* text,uint16_t flags) {
@@ -150,7 +152,37 @@ bool OwnText(Slot& s,int i) {
     return ValidText123(s,p) && (Field<uint32_t>(p,0)&1) &&
         std::strncmp(Field<char*>(p,72),s.textValues[i].data(),s.textValues[i].size())==0;
 }
+// The page owns the screen: blank every other live game string (the ring's
+// item name and its description) and remember it. Strings the game rewrites
+// meanwhile are left alone on restore.
+void HideForeign123(Slot& s) {
+    if(!s.extra->textPool || !s.extra->textBuffers) return;
+    for(int i=0;i<64;++i) {
+        auto* p=&At<uint8_t>(s,s.extra->textPool+uint32_t(i)*88);
+        if(!ValidText123(s,p) || !(Field<uint32_t>(p,0)&1)) continue;
+        bool ours=false;
+        for(auto* t:s.texts) ours|=t==p;
+        if(ours) continue;
+        char* text=Field<char*>(p,72);
+        if(!text[0]) continue;
+        strcpy_s(s.hiddenText[i].data(),s.hiddenText[i].size(),text);
+        s.hidden[i]=true;
+        text[0]=0;
+    }
+}
+void ShowForeign123(Slot& s) {
+    if(!s.extra || !s.extra->textPool || !s.extra->textBuffers) return;
+    for(int i=0;i<64;++i) {
+        if(!s.hidden[i]) continue;
+        s.hidden[i]=false;
+        auto* p=&At<uint8_t>(s,s.extra->textPool+uint32_t(i)*88);
+        if(!ValidText123(s,p)) continue;
+        char* text=Field<char*>(p,72);
+        if(!text[0]) strcpy_s(text,512,s.hiddenText[i].data());
+    }
+}
 void ClearTexts(Slot& s) {
+    ShowForeign123(s);
     if(!s.extra->textCount) return;
     for(int i=0;i<Slot::TextCount;++i) {
         if(OwnText(s,i)) ReleaseText123(s,s.texts[i]);
@@ -178,9 +210,11 @@ void DrawPage123(Slot& s) {
         sprintf_s(value,"%s%s: %s",s.page.selected==row ? "> " : "  ",s.page.Name(row),s.page.Value(row));
         WriteText123(s,row+1,value,int16_t(-58+row*28),1);
     }
+    // No navigation help line: it collided with the list once it grew. The
+    // selected row's own hint (step size, restart notes) stays.
     const int16_t footer=int16_t(-58+vrmenu::SettingCount*28+12);
-    WriteText123(s,vrmenu::SettingCount+1,"Up/Down: select  Left/Right: change  Back: return",footer,0);
-    WriteText123(s,vrmenu::SettingCount+2,s.page.Message(),footer+28,0);
+    WriteText123(s,vrmenu::SettingCount+2,s.page.Message(),footer,0);
+    HideForeign123(s);
 }
 
 void ClearNativeTexts123(Slot& s) {

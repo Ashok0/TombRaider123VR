@@ -518,6 +518,12 @@ void WaterPresent(bool paused) {
     ++g_frame;
 }
 
+bool WaterNearestLevel(float& levelY) {
+    if (!g_planeFrame || g_frame - g_planeFrame > 30) return false;
+    levelY = g_planeY;
+    return true;
+}
+
 void WaterShutdown() {
     if (wglGetCurrentContext() && gl::Loaded()) { DeleteCopy(); DeleteReflection(); }
     copyFailed = reflFailed = false;
