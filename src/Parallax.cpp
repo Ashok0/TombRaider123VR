@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <bitset>
+#include <cstring>
 
 namespace tr {
 namespace {
@@ -70,7 +71,22 @@ struct Page {
     bool anyDirty = false, ready = false, recreate = false, logged = false;
 };
 Page g_pages[kSlots];
+// Hand-picked class per layer (Tr1TextureClass.h), as an index into kClasses:
+// 0 = not known (the generator keeps its own guess).
+constexpr const char* kClasses = "-NRGSMOPF";
+uint8_t g_class[kSlots][kMaxLayers]{};
+GLint g_locClass = -1;
+int g_classLogs = 0;
 GLuint g_program = 0, g_fbo = 0, g_vao = 0, g_sampler = 0, g_samplerFlat = 0;
+// The outline refinement (ParallaxShader.h KeepFragment / BevelFragment): two
+// programs and two plain textures of one layer's size.
+GLuint g_keepProgram = 0, g_bevelProgram = 0, g_first = 0, g_kept = 0;
+// The sign passes (SignSupportFragment / SignFillFragment): the first
+// material map and the decal texels that have support.
+GLuint g_supportProgram = 0, g_fillProgram = 0, g_mat1 = 0, g_support = 0;
+GLint g_locSupMat = -1, g_locSupRef = -1, g_locFillMat = -1, g_locFillSup = -1, g_locFillRef = -1;
+GLint g_locKeepFirst = -1, g_locKeepRef = -1, g_locBevelFirst = -1, g_locBevelKept = -1, g_locBevelRef = -1;
+int g_tempW = 0, g_tempH = 0;
 GLint g_locGen = -1, g_locSource = -1;
 bool g_tried = false, g_failed = false;
 uint64_t g_built = 0;
@@ -129,6 +145,36 @@ bool EnsureGenerator() {
     if (!linked) { gl::DeleteProgram(g_program); g_program = 0; g_failed = true; Log("parallax: depth map program failed to link"); return false; }
     g_locGen = gl::GetUniformLocation(g_program, "uGen");
     g_locSource = gl::GetUniformLocation(g_program, "sSource");
+    g_locClass = gl::GetUniformLocation(g_program, "uClass");
+    auto single = [&](const char* fragment, GLuint& program) {
+        const GLuint v = Compile(GL_VERTEX_SHADER, parallax::GeneratorVertex());
+        const GLuint f = Compile(GL_FRAGMENT_SHADER, fragment);
+        if (!v || !f) { if (v) gl::DeleteShader(v); if (f) gl::DeleteShader(f); return false; }
+        program = gl::CreateProgram();
+        gl::AttachShader(program, v); gl::AttachShader(program, f);
+        BindFragDataLocation(program, 0, "fragColor");
+        gl::LinkProgram(program);
+        gl::DeleteShader(v); gl::DeleteShader(f);
+        GLint ok = 0; gl::GetProgramiv(program, GL_LINK_STATUS, &ok);
+        if (!ok) { gl::DeleteProgram(program); program = 0; }
+        return ok != 0;
+    };
+    if (!single(parallax::KeepFragment(), g_keepProgram) || !single(parallax::BevelFragment(), g_bevelProgram)) {
+        g_failed = true; Log("parallax: depth map refinement failed to link; using the live estimate"); return false;
+    }
+    g_locKeepFirst = gl::GetUniformLocation(g_keepProgram, "sFirst");
+    g_locKeepRef = gl::GetUniformLocation(g_keepProgram, "uRef");
+    g_locBevelFirst = gl::GetUniformLocation(g_bevelProgram, "sFirst");
+    g_locBevelKept = gl::GetUniformLocation(g_bevelProgram, "sKeep");
+    g_locBevelRef = gl::GetUniformLocation(g_bevelProgram, "uRef");
+    if (!single(parallax::SignSupportFragment(), g_supportProgram) || !single(parallax::SignFillFragment(), g_fillProgram)) {
+        g_failed = true; Log("parallax: sign passes failed to link; using the live estimate"); return false;
+    }
+    g_locSupMat = gl::GetUniformLocation(g_supportProgram, "sMat");
+    g_locSupRef = gl::GetUniformLocation(g_supportProgram, "uRef");
+    g_locFillMat = gl::GetUniformLocation(g_fillProgram, "sMat");
+    g_locFillSup = gl::GetUniformLocation(g_fillProgram, "sSupport");
+    g_locFillRef = gl::GetUniformLocation(g_fillProgram, "uRef");
     gl::GenFramebuffers(1, &g_fbo);
     {
         GLint old = 0; glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &old);
@@ -141,14 +187,15 @@ bool EnsureGenerator() {
     GenSamplers(1, &g_sampler);
     SamplerParameteri(g_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     SamplerParameteri(g_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    SamplerParameteri(g_sampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    SamplerParameteri(g_sampler, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    // Clamped: the generator wraps by hand, only along the axes a layer tiles.
+    SamplerParameteri(g_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    SamplerParameteri(g_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     // For pages uploaded without mips: a mip filter would make them incomplete.
     GenSamplers(1, &g_samplerFlat);
     SamplerParameteri(g_samplerFlat, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     SamplerParameteri(g_samplerFlat, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    SamplerParameteri(g_samplerFlat, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    SamplerParameteri(g_samplerFlat, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    SamplerParameteri(g_samplerFlat, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    SamplerParameteri(g_samplerFlat, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     Log("parallax: depth map generator ready");
     return true;
 }
@@ -156,6 +203,7 @@ bool EnsureGenerator() {
 // Everything the build pass touches, restored afterwards.
 struct SavedState {
     GLint program = 0, draw = 0, read = 0, viewport[4]{}, vao = 0, active = 0, unitArray = 0, unitSampler = 0;
+    GLint unit2D = 0, material2D = 0;
     GLboolean depth = 0, blend = 0, cull = 0, scissor = 0, stencil = 0, srgb = 0, depthMask = 0, colorMask[4]{};
     void Save() {
         glGetIntegerv(0x8B8D, &program);                 // GL_CURRENT_PROGRAM
@@ -167,6 +215,9 @@ struct SavedState {
         gl::ActiveTexture(GL_TEXTURE0 + kUnit);
         glGetIntegerv(kArrayBinding, &unitArray);
         glGetIntegerv(0x8919, &unitSampler);             // GL_SAMPLER_BINDING
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &unit2D);
+        gl::ActiveTexture(GL_TEXTURE0 + kMaterialUnit);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &material2D);
         depth = glIsEnabled(GL_DEPTH_TEST); blend = glIsEnabled(GL_BLEND); cull = glIsEnabled(GL_CULL_FACE);
         scissor = glIsEnabled(GL_SCISSOR_TEST); stencil = glIsEnabled(GL_STENCIL_TEST);
         srgb = glIsEnabled(0x8DB9);                      // GL_FRAMEBUFFER_SRGB
@@ -177,7 +228,10 @@ struct SavedState {
         set(GL_DEPTH_TEST, depth); set(GL_BLEND, blend); set(GL_CULL_FACE, cull);
         set(GL_SCISSOR_TEST, scissor); set(GL_STENCIL_TEST, stencil); set(0x8DB9, srgb);
         glDepthMask(depthMask); glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+        gl::ActiveTexture(GL_TEXTURE0 + kMaterialUnit);
+        glBindTexture(GL_TEXTURE_2D, GLuint(material2D));
         gl::ActiveTexture(GL_TEXTURE0 + kUnit);
+        glBindTexture(GL_TEXTURE_2D, GLuint(unit2D));
         glBindTexture(kArray, GLuint(unitArray)); BindSampler(kUnit, GLuint(unitSampler));
         gl::ActiveTexture(GLenum(active));
         gl::BindVertexArray(GLuint(vao));
@@ -224,20 +278,75 @@ int BuildPage(int slot, Page& p, int budget) {
     glGetTexLevelParameteriv(kArray, 5, GL_TEXTURE_WIDTH, &mipW);
     const bool mips = mipW > 0;
     BindSampler(kUnit, mips ? g_sampler : g_samplerFlat);
+    // The two layer-sized textures the refinement reads.
+    if (g_tempW != w || g_tempH != h) {
+        for (GLuint* t : { &g_first, &g_kept, &g_mat1, &g_support }) {
+            if (!*t) glGenTextures(1, t);
+            glBindTexture(GL_TEXTURE_2D, *t);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, 0x813D, 0);   // GL_TEXTURE_MAX_LEVEL
+        }
+        g_tempW = w; g_tempH = h;
+    }
+    const float scale = float(w) / 128.0f;
+    const float keepRef[4] = { float(w), float(h), parallax::kKeepRun128 * scale, 0.0f };
+    const float bevelRef[4] = { float(w), float(h), std::min(parallax::kBevelReach128 * scale, 16.0f), 0.0f };
+    const float supportRef[4] = { float(w), float(h), std::max(float(w) / 64.0f, 1.0f), 0.0f };
+    const float fillRef[4] = { float(w), float(h), std::min(parallax::kSignReach64 * float(w) / 64.0f, 64.0f), 0.0f };
     gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER, g_fbo);
     glViewport(0, 0, w, h);
     const float gen[4] = { 0.0f, mips ? float(parallax::kGeneratorScaleLog2) : 0.0f, 1.0f / float(w), 1.0f / float(h) };
     int done = 0;
     for (int layer = 0; layer < layers && done < budget; ++layer) {
         if (!p.dirty.test(layer)) continue;
-        FramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, p.height, 0, layer);
-        FramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, p.material, 0, layer);
+        // 1: the generator -> the first depth and material maps (plain textures).
+        gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_first, 0);
+        gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, g_mat1, 0);
         if (done == 0 && gl::CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             Log("parallax: depth map target incomplete; using the live estimate");
             g_failed = true; return 0;
         }
+        gl::UseProgram(g_program);
         float g[4] = { float(layer), gen[1], gen[2], gen[3] };
         gl::Uniform4fv(g_locGen, 1, g);
+        if (g_locClass >= 0) { const float cls[4] = { float(g_class[slot][layer]), 0.0f, 0.0f, 0.0f }; gl::Uniform4fv(g_locClass, 1, cls); }
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        // 2: the long lines of its outline.
+        gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, 0, 0);
+        gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_kept, 0);
+        gl::ActiveTexture(GL_TEXTURE0 + kMaterialUnit);
+        glBindTexture(GL_TEXTURE_2D, g_kept);
+        gl::ActiveTexture(GL_TEXTURE0 + kUnit);
+        glBindTexture(GL_TEXTURE_2D, g_first);
+        gl::UseProgram(g_keepProgram);
+        gl::Uniform1i(g_locKeepFirst, kUnit);
+        gl::Uniform4fv(g_locKeepRef, 1, keepRef);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        // 3: the bevelled depth map layer.
+        FramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, p.height, 0, layer);
+        gl::UseProgram(g_bevelProgram);
+        gl::Uniform1i(g_locBevelFirst, kUnit);
+        gl::Uniform1i(g_locBevelKept, kMaterialUnit);
+        gl::Uniform4fv(g_locBevelRef, 1, bevelRef);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        // 4: decal texels with support.
+        gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_support, 0);
+        gl::ActiveTexture(GL_TEXTURE0 + kMaterialUnit);
+        glBindTexture(GL_TEXTURE_2D, g_support);
+        gl::ActiveTexture(GL_TEXTURE0 + kUnit);
+        glBindTexture(GL_TEXTURE_2D, g_mat1);
+        gl::UseProgram(g_supportProgram);
+        gl::Uniform1i(g_locSupMat, kUnit);
+        gl::Uniform4fv(g_locSupRef, 1, supportRef);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        // 5: the material layer, with whole signs.
+        FramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, p.material, 0, layer);
+        gl::UseProgram(g_fillProgram);
+        gl::Uniform1i(g_locFillMat, kUnit);
+        gl::Uniform1i(g_locFillSup, kMaterialUnit);
+        gl::Uniform4fv(g_locFillRef, 1, fillRef);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         p.dirty.reset(layer);
         ++done;
@@ -253,6 +362,14 @@ int BuildPage(int slot, Page& p, int budget) {
         p.anyDirty = false;
         p.ready = true;
         ++g_built;
+        // Which layers the hand-picked TR1 classes covered.
+        int counts[9]{};
+        for (int i = 0; i < layers; ++i) ++counts[g_class[slot][i] < 9 ? g_class[slot][i] : 0];
+        if (counts[0] < layers && g_classLogs < 12) {
+            ++g_classLogs;
+            LogF("parallax: slot %d hand-picked classes: none %d rock %d ground %d snow/sand %d masonry %d worked %d plants %d flesh %d (guessed %d)",
+                 slot, counts[1], counts[2], counts[3], counts[4], counts[5], counts[6], counts[7], counts[8], counts[0]);
+        }
         if (!p.logged) {
             p.logged = true;
             LogF("parallax: depth map built for texture slot %d (%dx%d, %d layers%s)", slot, w, h, layers,
@@ -343,8 +460,15 @@ int ParallaxBeginItemDraw(bool allow, int objectNumber, int hitPoints) {
 }
 void ParallaxEndItemDraw(int previous) { g_itemDraw = previous; }
 
+void ParallaxNoteTextureClass(int slot, int layer, char cls) {
+    if (slot < 0 || slot >= maps::kSlots || layer < 0 || layer >= maps::kMaxLayers) return;
+    const char* at = cls != '-' ? std::strchr(maps::kClasses, cls) : nullptr;
+    maps::g_class[slot][layer] = uint8_t(at && *at ? at - maps::kClasses : 0);
+}
+
 void ParallaxNoteTextureCreate(int slot) {
     if (slot < 0 || slot >= maps::kSlots) return;
+    for (auto& c : maps::g_class[slot]) c = 0;
     auto& p = maps::g_pages[slot];
     p.source = 0; p.ready = false; p.recreate = true; p.dirty.reset(); p.anyDirty = false;
 }
@@ -430,13 +554,9 @@ void ParallaxAfterValidate() {
         gl::Uniform4fv(p.debug, 1, debug);
     }
     if (p.wet >= 0) {
-        // Wet glints in a band above the nearest water; the sunken depth is
-        // written by room shaders only (object shaders never declare it).
-        float level = 0.0f;
-        const bool water = live && c.parallaxWetGlints > 0.0f && WaterNearestLevel(level);
-        const float wet[4] = { level, std::max(c.parallaxWetBand, 16.0f),
-                               water ? std::clamp(c.parallaxWetGlints, 0.0f, 3.0f) : 0.0f,
-                               live && c.parallaxDepthWrite && p.item < 0 ? 1.0f : 0.0f };
+        // x-z unused (the old wet glints); w: write the sunken depth, room
+        // shaders only (object shaders never declare it).
+        const float wet[4] = { 0.0f, 0.0f, 0.0f, live && c.parallaxDepthWrite && p.item < 0 ? 1.0f : 0.0f };
         gl::Uniform4fv(p.wet, 1, wet);
     }
     if (p.mat >= 0 && peak > 0.0f) {

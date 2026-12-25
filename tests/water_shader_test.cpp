@@ -4,6 +4,7 @@
 #include "../src/GL.h"
 #include "../src/WaterShader.h"
 #include "../src/ParallaxShader.h"
+#include "../src/Tr1TextureClass.h"
 // Shared with the TR4-5 mod, which has no shader-side texture effects.
 #if __has_include("../src/EnhancedEffects.h")
 #include "../src/EnhancedEffects.h"
@@ -66,7 +67,9 @@ static void TestGenerator() {
     auto drawBufs = reinterpret_cast<Bufs_t>(wglGetProcAddress("glDrawBuffers"));
     Require(texImage3D && layerAttach && genMip && fragLoc && drawBufs && gl::GenVertexArrays, "generator GL entry points");
     if (!texImage3D || !layerAttach || !genMip || !fragLoc || !drawBufs) return;
-    const int N = 256, L = 6;
+    // PX_N: the layer size, for looking at a real texture at the size the game
+    // reads it (the checks below assume 256).
+    const int N = std::getenv("PX_N") ? std::atoi(std::getenv("PX_N")) : 256, L = 9;
     auto face = [](int x, int y) {   // bricks 64x32, mortar 4 px, staggered rows
         const int row = y / 32, yy = y % 32, xx = (x + (row & 1) * 32) % 64;
         return !(yy < 4 || xx < 4);
@@ -110,6 +113,48 @@ static void TestGenerator() {
             if (face(x, y)) put(5, x, y, 0.62f * v, 0.30f * v, 0.20f * v);
             else put(5, x, y, 0.22f, 0.22f, 0.21f);
         }
+    }
+    // Layer 6: the bricks again, but solid with low alpha everywhere (as TR1's
+    // snow textures are, and possibly others): not a cut-out, so it must get its depth map.
+    for (size_t i = 0; i < size_t(N) * N; ++i) {
+        std::copy_n(&px[i * 4], 4, &px[(size_t(6) * N * N + i) * 4]);
+        px[(size_t(6) * N * N + i) * 4 + 3] = 77;
+    }
+    // Layer 7: ground that does not tile top to bottom, as half of TR1's rock
+    // and ground textures: a dark painted line along the top edge, a light
+    // band along the bottom. Wrapped, the two would meet as a groove.
+    for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+        float g = 0.38f + 0.12f * noise(x / 5.f, y / 5.f);
+        if (y < 3) g = 0.16f;
+        if (y >= N - 10) g = 0.82f;
+        put(7, x, y, g, g * 0.95f, g * 0.88f);
+    }
+    // Layer 8: for looking at a real texture (not a check): PX_REAL names a raw
+    // 256x256 RGBA file, and its depth map and material are written beside it
+    // as <file>.hgt and <file>.mtl (64x64 RGBA). Without it, a warning sign on
+    // a grey wall, as Streets of Rome has: a yellow frame, a red band, and a
+    // white panel with black lettering.
+    auto signPanel = [](int x, int y) { return x >= 64 && x < 192 && y >= 132 && y < 188; };
+    auto signAll = [](int x, int y) { return x >= 48 && x < 208 && y >= 56 && y < 204; };
+    const char* realPath = std::getenv("PX_REAL");
+    {
+        std::vector<unsigned char> real;
+        if (realPath) { std::ifstream in(realPath, std::ios::binary); real.assign(std::istreambuf_iterator<char>(in), {}); }
+        for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+            const float wall = 0.42f + 0.1f * noise(x / 6.f, y / 6.f);
+            float r = wall, g = wall * 0.98f, b = wall * 0.92f;
+            if (signAll(x, y)) {
+                const bool frame = x < 60 || x >= 196 || y < 68 || y >= 192;
+                if (frame) { r = 0.85f; g = 0.7f; b = 0.12f; }                         // yellow frame
+                else if (y < 120) { r = 0.8f; g = 0.12f; b = 0.1f; }                   // red band
+                else if (signPanel(x, y)) {                                             // white panel
+                    const bool letter = (y >= 144 && y < 156 || y >= 166 && y < 176) && (x % 10) < 4;
+                    r = g = b = letter ? 0.08f : 0.9f;
+                } else { r = g = b = 0.12f; }                                           // black band
+            }
+            put(8, x, y, r, g, b);
+        }
+        if (real.size() == size_t(N) * N * 4) std::copy(real.begin(), real.end(), px.begin() + size_t(8) * N * N * 4);
     }
     GLuint src = 0, dst = 0, mat = 0, fbo = 0, vao = 0;
     glGenTextures(1, &src); glBindTexture(0x8C1A, src);
@@ -155,6 +200,83 @@ static void TestGenerator() {
         hgt[layer].resize(size_t(M) * M * 4); mtl[layer].resize(size_t(M) * M * 4);
         readBuffer(GL_COLOR_ATTACHMENT0); glReadPixels(0, 0, M, M, GL_RGBA, GL_UNSIGNED_BYTE, hgt[layer].data());
         readBuffer(GL_COLOR_ATTACHMENT0 + 1); glReadPixels(0, 0, M, M, GL_RGBA, GL_UNSIGNED_BYTE, mtl[layer].data());
+    }
+    // Passes 2 and 3 as Parallax.cpp runs them: the outline's long lines, then
+    // the bevel, written over the first pass's green channel.
+    std::vector<unsigned char> first[L];
+    {
+        auto build = [&](const char* fragment) {
+            const GLuint v2 = gl::CreateShader(GL_VERTEX_SHADER), f2 = gl::CreateShader(GL_FRAGMENT_SHADER);
+            const char* vsrc = parallax::GeneratorVertex();
+            gl::ShaderSource(v2, 1, &vsrc, nullptr); gl::CompileShader(v2);
+            gl::ShaderSource(f2, 1, &fragment, nullptr); gl::CompileShader(f2);
+            const GLuint pr = gl::CreateProgram();
+            gl::AttachShader(pr, v2); gl::AttachShader(pr, f2);
+            fragLoc(pr, 0, "fragColor");
+            gl::LinkProgram(pr);
+            GLint ok = 0; gl::GetProgramiv(pr, GL_LINK_STATUS, &ok);
+            if (!ok) { char info[2048]{}; gl::GetShaderInfoLog(f2, 2047, nullptr, info); std::fprintf(stderr, "%s\n", info); }
+            return ok ? pr : 0u;
+        };
+        const GLuint keepProg = build(parallax::KeepFragment()), bevelProg = build(parallax::BevelFragment());
+        const GLuint supProg = build(parallax::SignSupportFragment()), fillProg = build(parallax::SignFillFragment());
+        Require(keepProg && bevelProg && supProg && fillProg, "depth map refinement passes link");
+        if (!keepProg || !bevelProg || !supProg || !fillProg) return;
+        GLuint tFirst = 0, tKept = 0, tOut = 0, tMat = 0, tSup = 0;
+        for (GLuint* t : { &tFirst, &tKept, &tOut, &tMat, &tSup }) {
+            glGenTextures(1, t); glBindTexture(GL_TEXTURE_2D, *t);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, M, M, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        }
+        layerAttach(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, 0, 0, 0);
+        const float scale = float(M) / 128.0f;
+        const float keepRef[4] = { float(M), float(M), parallax::kKeepRun128 * scale, 0.0f };
+        const float bevelRef[4] = { float(M), float(M), parallax::kBevelReach128 * scale, 0.0f };
+        const float supRef[4] = { float(M), float(M), std::max(float(M) / 64.0f, 1.0f), 0.0f };
+        const float fillRef[4] = { float(M), float(M), parallax::kSignReach64 * float(M) / 64.0f, 0.0f };
+        for (int layer = 0; layer < L; ++layer) {
+            first[layer] = hgt[layer];
+            glBindTexture(GL_TEXTURE_2D, tFirst);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, M, M, 0, GL_RGBA, GL_UNSIGNED_BYTE, hgt[layer].data());
+            gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tKept, 0);
+            gl::UseProgram(keepProg);
+            gl::ActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tFirst);
+            gl::Uniform1i(gl::GetUniformLocation(keepProg, "sFirst"), 0);
+            gl::Uniform4fv(gl::GetUniformLocation(keepProg, "uRef"), 1, keepRef);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tOut, 0);
+            gl::UseProgram(bevelProg);
+            gl::ActiveTexture(GL_TEXTURE0 + 1); glBindTexture(GL_TEXTURE_2D, tKept);
+            gl::ActiveTexture(GL_TEXTURE0);
+            gl::Uniform1i(gl::GetUniformLocation(bevelProg, "sFirst"), 0);
+            gl::Uniform1i(gl::GetUniformLocation(bevelProg, "sKeep"), 1);
+            gl::Uniform4fv(gl::GetUniformLocation(bevelProg, "uRef"), 1, bevelRef);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            readBuffer(GL_COLOR_ATTACHMENT0); glReadPixels(0, 0, M, M, GL_RGBA, GL_UNSIGNED_BYTE, hgt[layer].data());
+            // 4 and 5: whole signs in the material map.
+            glBindTexture(GL_TEXTURE_2D, tMat);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, M, M, 0, GL_RGBA, GL_UNSIGNED_BYTE, mtl[layer].data());
+            gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tSup, 0);
+            gl::UseProgram(supProg);
+            gl::Uniform1i(gl::GetUniformLocation(supProg, "sMat"), 0);
+            gl::Uniform4fv(gl::GetUniformLocation(supProg, "uRef"), 1, supRef);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            gl::FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tOut, 0);
+            gl::UseProgram(fillProg);
+            gl::ActiveTexture(GL_TEXTURE0 + 1); glBindTexture(GL_TEXTURE_2D, tSup);
+            gl::ActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tMat);
+            gl::Uniform1i(gl::GetUniformLocation(fillProg, "sMat"), 0);
+            gl::Uniform1i(gl::GetUniformLocation(fillProg, "sSupport"), 1);
+            gl::Uniform4fv(gl::GetUniformLocation(fillProg, "uRef"), 1, fillRef);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            readBuffer(GL_COLOR_ATTACHMENT0); glReadPixels(0, 0, M, M, GL_RGBA, GL_UNSIGNED_BYTE, mtl[layer].data());
+        }
+    }
+    if (realPath) {
+        for (auto [img, ext] : { std::pair{ hgt, ".hgt" }, std::pair{ mtl, ".mtl" } }) {
+            std::ofstream o(std::string(realPath) + ext, std::ios::binary);
+            o.write(reinterpret_cast<const char*>(img[8].data()), std::streamsize(img[8].size()));
+        }
     }
     auto at = [&](std::vector<unsigned char>* img, int layer, int x, int y, int c) { return img[layer][(size_t(y) * M + x) * 4 + c] / 255.0; };
     auto average = [&](std::vector<unsigned char>* img, int layer, int c) {
@@ -227,6 +349,60 @@ static void TestGenerator() {
     std::printf("depth map red bricks: brick %.2f decal %.2f mortar outline %.2f\n", redFace / redN, redDecal / redN, redMortar / redMortarN);
     Require(redDecal / redN < 0.1 && redFace / redN > 0.6 && redMortar / redMortarN > 0.6,
             "red bricks with grey mortar are bricks with an outline, not a flat decal");
+    // The low-alpha copy of the bricks: the same mortar outline.
+    double lowMortar = 0; int lowN = 0;
+    // The bevel: the outline falls off across the first texel or two of each
+    // face beside mortar, instead of stopping dead. Isolated dark specks (the
+    // pores) are not lines and leave no outline.
+    double edgeFirst = 0, edgeNow = 0; int edgeN = 0;
+    for (int y = 0; y < M; ++y) for (int x = 0; x < M; ++x) {
+        int faces = 0;
+        for (int j = 0; j < 4; ++j) for (int i = 0; i < 4; ++i) faces += face(x * 4 + i, y * 4 + j);
+        if (faces == 0) { lowMortar += at(hgt, 6, x, y, 1); ++lowN; }
+        if (faces == 16) {
+            // A face texel whose neighbour (one texel over) is pure mortar.
+            bool beside = false;
+            for (int k = 0; k < 4 && !beside; ++k) {
+                const int nx = x + (k == 0) - (k == 1), ny = y + (k == 2) - (k == 3);
+                if (nx < 0 || ny < 0 || nx >= M || ny >= M) continue;
+                int nf = 0;
+                for (int j = 0; j < 4; ++j) for (int i = 0; i < 4; ++i) nf += face(nx * 4 + i, ny * 4 + j);
+                beside = nf == 0;
+            }
+            if (beside) { edgeFirst += at(first, 0, x, y, 1); edgeNow += at(hgt, 0, x, y, 1); ++edgeN; }
+        }
+    }
+    lowN = std::max(lowN, 1); edgeN = std::max(edgeN, 1);
+    // The warning sign: all of it is a decal, its white lettered panel too,
+    // and none of the wall around it.
+    if (!realPath) {
+        double panel = 0, wallDecal = 0; int panelN = 0, wallN = 0;
+        for (int y = 0; y < M; ++y) for (int x = 0; x < M; ++x) {
+            const int sx = x * 4 + 2, sy = y * 4 + 2;
+            if (signPanel(sx, sy)) { panel += at(mtl, 8, x, y, 3); ++panelN; }
+            const bool away = sx < 32 || sx >= 224 || sy < 40 || sy >= 220;
+            if (away) { wallDecal += at(mtl, 8, x, y, 3); ++wallN; }
+        }
+        std::printf("depth map warning sign: lettered panel decal %.2f, wall around it %.2f\n",
+                    panel / std::max(panelN, 1), wallDecal / std::max(wallN, 1));
+        Require(panel / std::max(panelN, 1) > 0.8 && wallDecal / std::max(wallN, 1) < 0.05,
+                "a whole warning sign is a decal, lettering included, and the wall is not");
+    }
+    // The non-tiling ground: no groove along its top and bottom edges.
+    double seamOutline = 0, seamDetail = 0, seamCavity = 0; int seamN = 0;
+    for (int x = 0; x < M; ++x) for (int y : { 0, 1, M - 1 }) {
+        seamOutline = std::max(seamOutline, at(hgt, 7, x, y, 1));
+        seamDetail += at(hgt, 7, x, y, 0); seamCavity += at(hgt, 7, x, y, 2); ++seamN;
+    }
+    std::printf("depth map non-tiling ground edges: outline max %.2f, detail %.2f, cavity %.2f\n",
+                seamOutline, seamDetail / seamN, seamCavity / seamN);
+    Require(seamOutline < 0.2 && seamDetail / seamN < 0.2 && seamCavity / seamN < 0.2,
+            "edges of a texture that does not tile get no groove");
+    std::printf("depth map low-alpha bricks: mortar outline %.2f | bevel beside mortar: outline %.2f -> %.2f (%d)\n",
+                lowMortar / lowN, edgeFirst / edgeN, edgeNow / edgeN, edgeN);
+    Require(lowMortar / lowN > 0.6, "a solid texture with low alpha everywhere still gets its depth map");
+    Require(edgeNow / edgeN > 0.25 && edgeNow / edgeN < 0.8 && edgeNow / edgeN > edgeFirst / edgeN + 0.1,
+            "brick edges bevel into the mortar");
 }
 
 int main(int argc, char** argv) {
@@ -234,6 +410,12 @@ int main(int argc, char** argv) {
     std::string unrelated = "#version 150\nout vec4 fragColor; void main() { fragColor = vec4(1.0); }";
     const std::string before = unrelated;
     Require(!water::Patch("", unrelated) && unrelated == before, "unrelated shaders are untouched");
+    // TR1's hand-picked texture classes: ids from the paths the game loads.
+    Require(tr1tex::IdFromPath("C:\\Games\\TRR\\1\\TEX\\75.DDS") == 75 && tr1tex::IdFromPath("1/tex/0.dds") == 0 &&
+            tr1tex::IdFromPath("C:\\Games\\TRR\\2\\TEX\\75.DDS") == -1 && tr1tex::IdFromPath("C:\\x\\1\\TEX\\a5.DDS") == -1,
+            "TR1 texture ids are read from 1\\TEX\\<id>.DDS only");
+    Require(tr1tex::ClassOf(64) == 'S' && tr1tex::ClassOf(65) == 'R' && tr1tex::ClassOf(2) == 'N' && tr1tex::ClassOf(1000) == 'S' &&
+            tr1tex::ClassOf(5000) == 'O' && tr1tex::ClassOf(259) == '-', "TR1 texture classes look up by id");
 
     HWND window = CreateWindowExW(0, L"STATIC", L"TR water shader test", WS_POPUP, 0, 0, 8, 8,
                                   nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -322,7 +504,7 @@ int main(int argc, char** argv) {
                     ++pxCandidates; pxEffects += withEffects;
                     pxLights += fs.find("(i == trPxLight ? trPxLightShadow : 1.0)") != std::string::npos;
                     pxDepth += fs.find("gl_FragDepth = trPxFragDepth();") != std::string::npos;
-                    pxGlint += fs.find("d.xyz += trPxGlint") != std::string::npos;
+                    pxGlint += fs.find("trPxGlint") != std::string::npos || fs.find("uParallaxWet.z") != std::string::npos;
                     water::Patch(vs, fs);
                     const bool ok = Links(vs, fs);
                     if (!ok) std::fprintf(stderr, "%s\n", g_log.c_str());
@@ -355,8 +537,8 @@ int main(int argc, char** argv) {
         std::printf("parallax: %d of them after enhanced effects\n", pxEffects);
         std::printf("parallax: %d with flare/torch shadows in the light loop (of %d with a dynamic light loop)\n", pxLights, pxLoops);
         Require(pxLights == pxLoops && pxLights >= 7, "dynamic lights see the parallax normal and shadows");
-        std::printf("parallax: %d write the sunken depth, %d carry wet glints\n", pxDepth, pxGlint);
-        Require(pxDepth == pxCandidates && pxGlint == pxCandidates, "every room shader writes depth and can glint");
+        std::printf("parallax: %d write the sunken depth, %d carry wet glints (want 0)\n", pxDepth, pxGlint);
+        Require(pxDepth == pxCandidates && pxGlint == 0, "every room shader writes depth, and none has wet glints");
         std::printf("parallax-patched room shaders %d linked of %d\n", pxLinked, pxCandidates);
         Require((!kHaveEffects || pxEffects >= 6) && pxCandidates >= 10 && pxLinked == pxCandidates, "every parallax-patched room shader links");
     }

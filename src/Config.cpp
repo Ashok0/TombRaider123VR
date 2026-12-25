@@ -230,8 +230,6 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.parallaxSmoothOffset=std::clamp(GetFloat(L"ParallaxSmoothOffset",g_cfg.parallaxSmoothOffset,ini),-200.f,200.f);
     g_cfg.parallaxDecals=std::clamp(GetFloat(L"ParallaxDecals",g_cfg.parallaxDecals,ini),0.f,1.f);
     g_cfg.parallaxObjects=GetBool(L"ParallaxObjects",g_cfg.parallaxObjects,ini);
-    g_cfg.parallaxWetGlints=std::clamp(GetFloat(L"ParallaxWetGlints",g_cfg.parallaxWetGlints,ini),0.f,3.f);
-    g_cfg.parallaxWetBand=std::clamp(GetFloat(L"ParallaxWetBand",g_cfg.parallaxWetBand,ini),16.f,2048.f);
     g_cfg.parallaxDebug=std::clamp(std::round(GetFloat(L"ParallaxDebug",g_cfg.parallaxDebug,ini)),0.f,2.f);
     g_cfg.parallaxDepthWrite=GetBool(L"ParallaxDepthWrite",g_cfg.parallaxDepthWrite,ini);
     g_cfg.headRelativeAudio   = GetBool (L"HeadRelativeAudio",  g_cfg.headRelativeAudio,  ini);

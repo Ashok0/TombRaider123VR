@@ -5,6 +5,7 @@
 #include "InlineHook.h"
 #include "Log.h"
 #include "Parallax.h"
+#include "Tr1TextureClass.h"
 
 namespace tr {
 namespace effectruntime {
@@ -25,12 +26,16 @@ const uint8_t kEffectUpdatePrologue[] = { 0x48, 0x89, 0x5C, 0x24, 0x08 };
 
 struct Slot { effects::Table kinds{}; uint64_t revision = 1; };
 Slot slots[19];
-struct Pending { int slot = -1, layer = -1; effects::Kind kind = effects::None; };
+struct Pending { int slot = -1, layer = -1; effects::Kind kind = effects::None; char cls = '-'; };
 thread_local Pending pending;
 struct LoadScope {
     Pending saved;
     LoadScope(const char* name, int slot, int layer) : saved(pending) {
-        pending = { slot, layer, effects::Classify(name, CurrentGame()) };
+        // TR1 room textures carry a hand-picked material class (Tr1TextureClass.h).
+        const int id = CurrentGame() == 0 ? tr1tex::IdFromPath(name) : -1;
+        pending = { slot, layer, effects::Classify(name, CurrentGame()), id >= 0 ? tr1tex::ClassOf(id) : '-' };
+        static int shown = 0;
+        if (name && shown < 3) { ++shown; LogF("parallax: texture load \"%s\" -> slot %d layer %d, TR1 id %d class %c", name, slot, layer, id, pending.cls); }
     }
     ~LoadScope() { pending = saved; }
 };
@@ -65,6 +70,7 @@ void __fastcall DetourCreate(int slot) {
 }
 void __fastcall DetourUpdate(int slot, int layer, int mip, void* pixels) {
     update.Original<Update>()(slot, layer, mip, pixels);
+    if (mip == 0) ParallaxNoteTextureClass(slot, layer, pending.slot == slot && pending.layer == layer ? pending.cls : '-');
     ParallaxNoteTextureUpload(slot, layer, mip);
     if (mip != 0) return;
     // Classify only an upload actually performed by the native loader. Missing

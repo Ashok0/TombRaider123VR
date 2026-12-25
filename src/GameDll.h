@@ -152,6 +152,7 @@ struct GameDllLayout {
     uint32_t drawToShadow; // void(int room); builds native shadow map before the scene.
     uint32_t drawLara; // outer renderer; body proximity gate before HD body/hand passes
     uint32_t getHeight; // int32 GetHeight(FLOOR_INFO*,x,y,z); native slopes/portals for edge jump
+    uint32_t drawInventoryItemHD; // void(INVENTORY_ITEM*, int32): one ring item; object_number at +8
 };
 
 // Resolve whichever of tomb1/2/3.dll is loaded. Cheap and idempotent; call once

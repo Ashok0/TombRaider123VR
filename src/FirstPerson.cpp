@@ -199,6 +199,10 @@ const uint8_t kGetCollisionInfoPrologue[] = {0x40,0x53,0x55,0x56,0x57};
 // -- it differs in every DLL -- which is one reason the head is hidden through
 // mesh_bits and this function rather than by hooking DrawLara.)
 const uint8_t kDrawCreatureHDPrologue[] = { 0x48, 0x89, 0x5C, 0x24, 0x10 };
+// mov rax, rsp; mov [rax+10h], rbx -- the same in every supported build.
+const uint8_t kDrawInventoryItemHDPrologue[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10 };
+hook::InlineHook g_hDrawInventoryItemHD;
+typedef void (__cdecl* Fn_DrawInventoryItemHD)(void*, int32_t);
 // TR3 DrawLara only: mov rax,rsp; push rbp; push r12 (six whole PIC bytes).
 const uint8_t kCrouchDrawPrologue[] = {0x48,0x8B,0xC4,0x55,0x41,0x54};
 const uint8_t kBodyDrawTR1Prologue[] = {0x40,0x55,0x41,0x54,0x48,0x83,0xEC,0x48};
@@ -1431,6 +1435,21 @@ struct ParallaxItemScope {
     }
     ~ParallaxItemScope() { ParallaxEndItemDraw(previous); }
 };
+
+// Ring items: the paper ones (the passport, open or closed, and the photo of
+// Lara's home) draw without parallax; printed pages look wrong with depth.
+void __cdecl Detour_DrawInventoryItemHD(void* inv, int32_t arg) {
+    const int object=inv ? *reinterpret_cast<const int16_t*>(static_cast<const uint8_t*>(inv)+8) : -1;
+    const wchar_t game=g_boundDll ? g_boundDll->module[4] : L'0';
+    const bool paper=
+        game==L'1' ? object==71 || object==73 || object==81 :   // PASSPORT_OPTION, PHOTO_OPTION, PASSPORT_CLOSED
+        game==L'2' ? object==120 || object==122 || object==133 :
+        game==L'3' ? object==145 || object==147 || object==158 : false;
+    if (!paper) { g_hDrawInventoryItemHD.Original<Fn_DrawInventoryItemHD>()(inv,arg); return; }
+    const int previous=ParallaxBeginItemDraw(false,object,0);
+    g_hDrawInventoryItemHD.Original<Fn_DrawInventoryItemHD>()(inv,arg);
+    ParallaxEndItemDraw(previous);
+}
 
 void __cdecl Detour_DrawCreatureHD(void* item, int32_t useMeshBits) {
     const WetSkinScope wetSkin(item);
@@ -6063,6 +6082,11 @@ bool Install(const GameDllLayout& d, uint64_t base) {
             "DrawCreatureHD"))
         Log("firstperson: DrawCreatureHD could not be hooked -- the head will "
             "still be hidden in the classic renderer but not in the HD one.");
+    if (d.drawInventoryItemHD && !g_hDrawInventoryItemHD.Install(
+            reinterpret_cast<void*>(base+d.drawInventoryItemHD),
+            reinterpret_cast<void*>(&Detour_DrawInventoryItemHD),7,
+            kDrawInventoryItemHDPrologue,sizeof(kDrawInventoryItemHDPrologue),"DrawInventoryItemHD"))
+        Log("firstperson: inventory item hook unavailable; the passport keeps parallax");
     if (d.getJoints && !g_hGetJoints.Install(
             reinterpret_cast<void*>(base+d.getJoints),
             reinterpret_cast<void*>(&Detour_GetJoints),7,
@@ -6194,6 +6218,7 @@ void Remove() {
     g_hDrawActionIndicators.Remove();
     g_hDrawHair.Remove();
     g_hDrawCreatureHD.Remove();
+    g_hDrawInventoryItemHD.Remove();
     g_hClassicItemMatrix.Remove();g_classicBodyDll=nullptr;
     g_hCrouchDraw.Remove();
     g_crouchDrive=false;g_crouchWeaponScope=nullptr;

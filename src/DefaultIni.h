@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 45079 bytes, 930 lines.
+// Source: TombRaiderVR.ini, 47189 bytes, 969 lines.
 #pragma once
 
 namespace tr {
@@ -85,21 +85,18 @@ ParallaxShade=0.4
 ; by percentage points: ParallaxBrickOffset (bricks, stone blocks, tiles),
 ; ParallaxRockOffset (rough rock, cave walls), ParallaxSmoothOffset (metal,
 ; plaster). ParallaxDecals: depth painted signs and symbols keep (0 = flat,
-; 1 = full, the default: detection is unreliable on real textures). ParallaxObjects: doors, crates, push-blocks and statues too
+; the default; 1 = full: signs are found by colour, so if real walls go flat
+; in places, raise it). ParallaxObjects: doors, crates, push-blocks and statues too
 ; (never Lara or enemies; takes effect on restart).
 ParallaxStrength=30
 ParallaxOutline=50
 ParallaxBrickOffset=-10
 ParallaxRockOffset=15
 ParallaxSmoothOffset=-20
-ParallaxDecals=1
+ParallaxDecals=0
 ParallaxObjects=1
-; ParallaxWetGlints (0-3, 0 = off): surfaces just above water look wet, with
-; glints along brick edges; ParallaxWetBand is how high above the water that
-; reaches (world units, 1024 = one block). ParallaxDepthWrite: grooves recede
-; in depth too, so bullet holes sit inside mortar and gaps.
-ParallaxWetGlints=1.0
-ParallaxWetBand=200
+; ParallaxDepthWrite: grooves recede in depth too, so bullet holes sit inside
+; mortar and gaps.
 ParallaxDepthWrite=1
 ; ParallaxDebug (also in VR Options): 1 colours surfaces by type -- red brick,
 ; green rough rock, blue smooth, yellow painted decal, grey other (wood...);
@@ -328,7 +325,8 @@ VRBrighterColors=0
 ;       units, so any head rotation makes the first term thousands of units.
 ;   3 = uProjMatrix composed with the WHOLE eye transform, view matrix left
 ;       untouched. THE FIX. Untouched, both shader families agree on the
-;       view-space position; E is metres-scale so head rotation cannot blow up.
+)INI"
+           R"INI(;       view-space position; E is metres-scale so head rotation cannot blow up.
 EyeOffsetMode=3
 
 ; Draw the HD sky at optical infinity. 1 = on and the default.
@@ -369,8 +367,7 @@ SkyAtInfinity=1
 ; headset. Her head's own animated pitch and roll are discarded on purpose, so
 ; an animation that tilts her head cannot tilt your horizon.
 ;
-)INI"
-           R"INI(; The game always starts in its original third-person view. Press Y + LT to
+; The game always starts in its original third-person view. Press Y + LT to
 ; toggle this complete first-person camera, roomscale, rotation and directional
 ; movement package during play. FirstPerson is retained only so old INI files
 ; remain readable; its value no longer changes the startup view.
@@ -634,7 +631,8 @@ ProjOffsetScale=1.0
 ; vid_setOrtho3D copies mProj[0] -- the ORTHO matrix -- into mProj[1] and
 ; repoints vid_state.proj at it, so by pointer alone (which is all the world/2D
 ; test has) such a pass looks world-space. Handing it a perspective frustum
-; would divide an ortho layout by a depth it was never built for.
+)INI"
+           R"INI(; would divide an ortho layout by a depth it was never built for.
 ;
 ; Unlike PreserveProjOffset above, this one IS expected to fire here:
 ; vid_setOrtho3D is a real 78-byte function in tomb123.exe (RVA 0x0000A590) and
@@ -674,8 +672,7 @@ Ortho3DSlabMetres=0.5
 
 ; Distance in metres for full-screen passes that bypass uProjMatrix entirely.
 ; Five of the engine's shaders write gl_Position = vec4(aCoord, 1.0) -- straight
-)INI"
-           R"INI(; to clip space, no matrix at all -- and pre-rendered video runs through that
+; to clip space, no matrix at all -- and pre-rendered video runs through that
 ; path. No matrix can move them, so the viewport is shifted per eye instead.
 ; 0 disables the shift entirely.
 VideoDepthMetres=6.0
@@ -959,7 +956,8 @@ FirstPersonSteerWithController=1
 FirstPersonSteerHand=0
 FirstPersonStickTurnDegreesPerFrame=2.5
 FirstPersonRoomscaleStickDriftMetres=0.05
-MenuChordSeconds=1.0
+)INI"
+           R"INI(MenuChordSeconds=1.0
 MenuChordPressSeconds=0.15
 FirstPersonMotionControls=1
 FirstPersonVRIK=1

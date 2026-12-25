@@ -66,8 +66,7 @@ uniform vec4 uParallaxMat;    // inner-depth offsets for brick, rock, smooth (fr
                               // w: how much depth painted decals keep (0 = flat)
 uniform vec4 uParallaxItem;   // x: 1 when this object draw may use parallax (object shaders only)
 uniform vec4 uParallaxDebug;  // x: 0 off, 1 surface types, 2 depth map (VR Options "Parallax Debug")
-uniform vec4 uParallaxWet;    // x water level (world y, down), y wet band height above it, z glint strength (0 off),
-                              // w: 1 = write the sunken depth (rooms), so decals and refraction follow the grooves
+uniform vec4 uParallaxWet;    // w: 1 = write the sunken depth (rooms), so decals and refraction follow the grooves
 // This fragment's two depth strengths, after its surface type (set by trParallax).
 float trPxInnerK = 0.0, trPxOutlineK = 0.0;
 float trPxLuma(vec4 t) {
@@ -102,7 +101,6 @@ vec3 trPxGu = vec3(0.0), trPxGv = vec3(0.0);
 vec2 trPxHit = vec2(0.0);
 float trPxLayer = 0.0, trPxLod = 0.0, trPxBase = 0.0, trPxH0 = 0.0, trPxShadowDepth = 0.0;
 float trPxCavity = 0.0;       // 0 open .. 1 enclosed (groove corners), for the soft darkening
-float trPxWet = 0.0, trPxGlint = 0.0;   // wetness near the waterline, and its glint
 vec3 trPxDebug = vec3(-1.0);  // the debug view's colour here, or negative
 vec3 trPxView = vec3(0.0), trPxNormal = vec3(0.0);
 float trPxSunk = 0.0;         // how far the hit lies below the surface along the view ray (world units)
@@ -116,11 +114,6 @@ float trPxFragDepth() {
     if (!trPxLive || trPxSunk <= 0.01 || uParallaxWet.w < 0.5) return gl_FragCoord.z;
     vec3 sunk = vPos - trPxView * trPxSunk;
     return clamp(gl_FragCoord.z + 0.5 * (trPxClipZ(sunk) - trPxClipZ(vPos)), gl_FragCoord.z, 1.0);
-}
-// A small highlight from one light on the wet, bevelled surface.
-float trPxWetSpec(vec3 Lw) {
-    vec3 H = normalize(Lw + trPxView);
-    return pow(max(dot(trPxNormal, H), 0.0), 40.0);
 }
 // 1 = lit .. 0 = the light toward Lw (world, unit) is blocked by the height
 // field between the hit and the surface: bricks throw soft shadows into the
@@ -158,7 +151,7 @@ vec2 trParallax(vec2 uv, float layer, vec2 gx, vec2 gy, vec3 dpx, vec3 dpy,
                 out float sink, out float shade) {
     sink = 0.0; shade = 1.0;
     trPxLive = false;
-    trPxSunk = 0.0; trPxWet = 0.0; trPxGlint = 0.0; trPxDebug = vec3(-1.0);
+    trPxSunk = 0.0; trPxDebug = vec3(-1.0);
     if (uParallax.x <= 0.0) return uv;
     vec3 V = uParallaxEye[gl_FragCoord.x < uParallax.y ? 0 : 1].xyz - vPos;
     float dist = length(V);
@@ -280,20 +273,6 @@ vec2 trParallax(vec2 uv, float layer, vec2 gx, vec2 gy, vec3 dpx, vec3 dpy,
     // room lighting gets them too.
     shade *= 1.0 - 0.55 * min(uParallax.w * 2.0, 1.0) * (1.0 - trPxShadow(L));
     trPxView = v; trPxNormal = n;
-    // Wet near the waterline: a band above the nearest water level (y is
-    // down), patchy, nothing under water. Darker, with glints that favour the
-    // bevelled brick edges.
-    if (uParallaxWet.z > 0.0) {
-        vec3 wp = vPos + vec3(uViewMatrix[0].w, uViewMatrix[1].w, uViewMatrix[2].w);
-        float above = uParallaxWet.x - wp.y;
-        float patchy = 0.75 + 0.25 * sin(wp.x * 0.011 + sin(wp.z * 0.007) * 2.0) * sin(wp.z * 0.013);
-        trPxWet = above < -8.0 ? 0.0 : (1.0 - smoothstep(uParallaxWet.y * 0.35, uParallaxWet.y, above)) * patchy * fade;
-        if (trPxWet > 0.0) {
-            float edge = clamp(length(grad * bevelDepth) * 2.0, 0.0, 1.0);
-            float fresnel = pow(1.0 - max(dot(n, v), 0.0), 5.0);
-            trPxGlint = trPxWet * uParallaxWet.z * (trPxWetSpec(L) * mix(0.25, 1.0, edge) * 0.9 + fresnel * 0.08);
-        }
-    }
     return hit;
 }
 )GLSL";
@@ -325,19 +304,62 @@ inline const char* GeneratorFragment() {
     return R"GLSL(#version 150
 uniform sampler2DArray sSource;
 uniform vec4 uGen;   // layer, source mip read, 1/width, 1/height (of the output)
+uniform vec4 uClass; // x: the hand-picked class (TR1, Tr1TextureClass.h): 0 not known,
+                     //    1 none, 2 rock, 3 ground, 4 snow/sand, 5 masonry, 6 worked, 7 plants, 8 flesh
 out vec4 fragColor;
 out vec4 fragMaterial;
 const vec3 kLuma = vec3(0.299, 0.587, 0.114);
-float lumaAt(vec2 uv) {
-    vec4 t = textureLod(sSource, vec3(uv, uGen.x), uGen.y);
-    return t.a < 0.5 ? -1.0 : dot(t.rgb, kLuma);   // cut-outs never count as bright
+// Some solid textures (TR1's snow) carry low alpha everywhere: alpha that is
+// below one half across the whole layer is not a cut-out mask, so it is ignored.
+float trAlphaCut = 0.5;
+// Per axis, 1 when the layer tiles seamlessly that way (neighbours wrap
+// around), else 0: half of TR1's rock and ground textures do not, and
+// wrapping would read the jump between their opposite edges as a groove
+// along every tile edge. Past a non-tiling edge there is no neighbour.
+vec2 trWrap = vec2(1.0);
+vec2 trFold(vec2 uv) { return mix(clamp(uv, 0.0, 1.0), fract(uv), trWrap); }
+bool trInside(vec2 uv) {
+    return (trWrap.x > 0.5 || (uv.x >= 0.0 && uv.x <= 1.0)) && (trWrap.y > 0.5 || (uv.y >= 0.0 && uv.y <= 1.0));
 }
-vec3 colourAt(vec2 uv, float lod) { return textureLod(sSource, vec3(uv, uGen.x), uGen.y + lod).rgb; }
+float lumaAt(vec2 uv) {
+    if (!trInside(uv)) return -1.0;
+    vec4 t = textureLod(sSource, vec3(trFold(uv), uGen.x), uGen.y);
+    return t.a < trAlphaCut ? -1.0 : dot(t.rgb, kLuma);   // cut-outs never count as bright
+}
+vec3 colourAt(vec2 uv, float lod) { return textureLod(sSource, vec3(trFold(uv), uGen.x), uGen.y + lod).rgb; }
+float edgeLuma(vec2 uv) { return dot(textureLod(sSource, vec3(uv, uGen.x), uGen.y).rgb, kLuma); }
+// Whether opposite edges meet: their jump against the step between an edge
+// and the texel beside it, which is how much the texture varies anyway.
+float tiles(bool across) {
+    vec2 t = uGen.zw;
+    float jump = 0.0, step = 0.0, level = 0.0;
+    for (int i = 0; i < 32; i++) {
+        float s = (float(i) + 0.5) / 32.0;
+        vec2 a0 = across ? vec2(0.5 * t.x, s) : vec2(s, 0.5 * t.y);
+        vec2 a1 = across ? vec2(1.5 * t.x, s) : vec2(s, 1.5 * t.y);
+        vec2 b0 = across ? vec2(1.0 - 0.5 * t.x, s) : vec2(s, 1.0 - 0.5 * t.y);
+        vec2 b1 = across ? vec2(1.0 - 1.5 * t.x, s) : vec2(s, 1.0 - 1.5 * t.y);
+        float la0 = edgeLuma(a0), lb0 = edgeLuma(b0);
+        jump += abs(la0 - lb0);
+        // The larger step: mortar along one edge meets brick face across the
+        // wrap with the same step it makes to the face beside it.
+        step += max(abs(la0 - edgeLuma(a1)), abs(lb0 - edgeLuma(b1)));
+        level += 0.5 * (la0 + lb0);
+    }
+    return jump < 1.25 * step + 0.04 * level ? 1.0 : 0.0;
+}
 void main() {
     vec2 texel = uGen.zw;
     vec2 uv = gl_FragCoord.xy * texel;
+    trWrap = vec2(tiles(true), tiles(false));
+    // Alpha carries the tiling to the refinement passes: 0.25 + 0.5 x + 0.25 y.
+    float wrapCode = 0.25 + 0.5 * trWrap.x + 0.25 * trWrap.y;
+    float maxAlpha = 0.0;
+    for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++)
+        maxAlpha = max(maxAlpha, textureLod(sSource, vec3((vec2(i, j) + 0.5) / 8.0, uGen.x), uGen.y + 2.0).a);
+    if (maxAlpha < 0.5) trAlphaCut = -1.0;
     vec4 c = textureLod(sSource, vec3(uv, uGen.x), uGen.y);
-    if (c.a < 0.5) { fragColor = vec4(0.0); fragMaterial = vec4(0.0); return; }
+    if (c.a < trAlphaCut) { fragColor = vec4(0.0, 0.0, 0.0, wrapCode); fragMaterial = vec4(0.0); return; }
     float l = dot(c.rgb, kLuma);
     vec3 meanRgb = colourAt(uv, 3.0);
     float mean = max(dot(meanRgb, kLuma), 0.06);
@@ -383,7 +405,10 @@ void main() {
     for (int k = 0; k < 4; k++) {
         float found = 0.0;
         for (int r = 1; r <= 24; r++) {
-            float n = lumaAt(uv + axes[k] * texel * float(r));
+            vec2 q = uv + axes[k] * texel * float(r);
+            // A texture edge that does not tile bounds a block as mortar would.
+            if (!trInside(q)) { found = 1.0; break; }
+            float n = lumaAt(q);
             if (n >= 0.0 && n < mean * 0.72) { found = 1.0; break; }
         }
         brick = min(brick, found);
@@ -404,7 +429,9 @@ void main() {
         float gx = dot(colourAt(q + vec2(texel.x, 0.0), 0.0) - colourAt(q - vec2(texel.x, 0.0), 0.0), kLuma);
         float gy = dot(colourAt(q + vec2(0.0, texel.y), 0.0) - colourAt(q - vec2(0.0, texel.y), 0.0), kLuma);
         jxx += gx * gx; jyy += gy * gy; jxy += gx * gy;
-        vec3 qc = colourAt(q, 0.0);
+        // The colour test spans the same share of the texture at any size
+        // (tuned on 64-wide maps), so a 512 sign is judged as a 256 one is.
+        vec3 qc = colourAt(uv + vec2(float(i), float(j)) * texel * 2.0 * max(1.0, 1.0 / (64.0 * uGen.z)), 0.0);
         float ql = dot(qc, kLuma);
         vec3 ch = qc - ql;
         sl += ql; sll += ql * ql; sc += ch; scc += ch * ch; scl += ch * ql;
@@ -421,8 +448,177 @@ void main() {
     float smoothness = (1.0 - smoothstep(0.004, 0.02, energy)) * (1.0 - brick);
     float rock = smoothstep(0.02, 0.07, energy) * (1.0 - smoothstep(0.35, 0.65, coherence)) * (1.0 - brick) * (1.0 - decal);
 
-    fragColor = vec4(detail, outline, cavity, 1.0);
+    // A hand-picked class, where there is one, overrides the guess: water,
+    // lava, sky and paintings stay flat; only masonry and worked surfaces can
+    // carry a painted sign (the colour test still decides);
+    // worked surfaces (wood, carvings, metal, tiles) are never bricks or rock.
+    int cls = int(uClass.x + 0.5);
+    if (cls == 1) { detail = 0.0; outline = 0.0; cavity = 0.0; brick = 0.0; rock = 0.0; smoothness = 0.0; decal = 0.0; }
+    else if (cls == 2) { brick = 0.0; rock = 1.0; smoothness = 0.0; decal = 0.0; }
+    else if (cls == 3) { brick = 0.0; rock = 0.7; smoothness = 0.0; decal = 0.0; }
+    else if (cls == 4) { brick = 0.0; rock = 0.0; smoothness = 1.0; decal = 0.0; }
+    else if (cls == 6) { brick = 0.0; rock = 0.0; }
+    else if (cls == 7) { brick = 0.0; decal = 0.0; }
+    else if (cls == 8) { brick = 0.0; rock = 0.6; smoothness = 0.0; decal = 0.0; }
+
+    fragColor = vec4(detail, outline, cavity, wrapCode);
     fragMaterial = vec4(brick, rock, smoothness, decal);
+}
+)GLSL";
+}
+
+// --- refining the outline: long lines only, then bevelled edges -------------------
+//
+// After tr1-remastered-remastered's relief maps (MIT): a groove counts only
+// when it runs on (mortar, plank gaps, long cracks), so pores and specks do
+// not sink; then the outline depth falls off with the distance from the
+// nearest kept groove, (1 - e)^2, so a brick's edge rounds over into the
+// mortar instead of dropping straight down. Both passes read the first pass
+// (r detail, g outline, b cavity) from a plain 2D texture of the layer's size;
+// coordinates wrap, as the textures tile.
+//
+// Distances are in texels of the depth map (a quarter of the page): at 128
+// across, a groove must run 12 texels and the bevel reaches 5.
+constexpr float kKeepRun128 = 12.0f, kBevelReach128 = 5.0f;
+
+// Pass 2 -> r: the outline where it belongs to a long line, else 0.
+inline const char* KeepFragment() {
+    return R"GLSL(#version 150
+uniform sampler2D sFirst;
+uniform vec4 uRef;   // width, height, run needed (texels), unused
+out vec4 fragColor;
+ivec2 S;
+bvec2 W;   // the axes the layer tiles along (the first pass's alpha)
+float g(ivec2 q) {
+    if ((!W.x && (q.x < 0 || q.x >= S.x)) || (!W.y && (q.y < 0 || q.y >= S.y))) return 0.0;
+    q = ((q % S) + S) % S; return texelFetch(sFirst, q, 0).g;
+}
+void main() {
+    S = ivec2(uRef.xy);
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    float code = texelFetch(sFirst, c, 0).a;
+    W = bvec2(code > 0.6, (code > 0.6 ? code - 0.5 : code) > 0.375);
+    float here = g(c);
+    if (here < 0.3) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    const ivec2 dirs[4] = ivec2[4](ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1));
+    int need = int(uRef.z + 0.5);
+    float best = 1.0;
+    for (int k = 0; k < 4; k++) {
+        float n = 1.0;
+        for (int s = -1; s <= 1; s += 2) {
+            int gap = 0;
+            for (int r = 1; r <= 32; r++) {
+                if (r > need) break;
+                if (g(c + dirs[k] * (r * s)) >= 0.25) { n += 1.0; gap = 0; }
+                else if (++gap > 1) break;   // one texel of a break is allowed
+            }
+        }
+        best = max(best, n);
+    }
+    fragColor = vec4(here * smoothstep(uRef.z * 0.55, uRef.z * 0.9, best), 0.0, 0.0, 1.0);
+}
+)GLSL";
+}
+
+// Pass 3 -> the depth map: r detail and b cavity as they were, g the bevelled outline.
+inline const char* BevelFragment() {
+    return R"GLSL(#version 150
+uniform sampler2D sFirst;
+uniform sampler2D sKeep;
+uniform vec4 uRef;   // width, height, bevel reach (texels), unused
+out vec4 fragColor;
+ivec2 S;
+bvec2 W;   // the axes the layer tiles along (the first pass's alpha)
+float kept(ivec2 q) {
+    if ((!W.x && (q.x < 0 || q.x >= S.x)) || (!W.y && (q.y < 0 || q.y >= S.y))) return 0.0;
+    q = ((q % S) + S) % S; return texelFetch(sKeep, q, 0).r;
+}
+void main() {
+    S = ivec2(uRef.xy);
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    vec4 f = texelFetch(sFirst, c, 0);
+    W = bvec2(f.a > 0.6, (f.a > 0.6 ? f.a - 0.5 : f.a) > 0.375);
+    float reach = max(uRef.z, 1.0);
+    int R = int(ceil(reach));
+    float best = 1e3;
+    for (int j = -16; j <= 16; j++) {
+        if (j < -R || j > R) continue;
+        for (int i = -16; i <= 16; i++) {
+            if (i < -R || i > R) continue;
+            float d = length(vec2(i, j));
+            if (d > reach || d >= best) continue;
+            float k = kept(c + ivec2(i, j));
+            // A faint groove counts as further away, so it bevels less.
+            if (k > 0.05) best = min(best, d + (1.0 - k) * reach * 0.6);
+        }
+    }
+    float e = clamp(best / reach, 0.0, 1.0);
+    float bevel = (1.0 - e) * (1.0 - e);
+    fragColor = vec4(f.r, bevel, f.b, 1.0);
+}
+)GLSL";
+}
+
+// --- painted signs: the whole sign, not only its colours --------------------
+//
+// The generator flags colour that does not follow brightness, which finds a
+// sign's coloured parts but not its white panels and black lettering, and
+// now and then a stray patch of something else. Two passes over the material
+// map (a = decal): specks without neighbours are dropped, then anything
+// enclosed by sign in at least 5 of 8 directions within the reach joins it,
+// which fills the panels inside a sign's frame without spreading onto the
+// wall around it. Texture edges are not wrapped here.
+// The reach, in texels of a 64-wide map (scaled with the map).
+constexpr float kSignReach64 = 16.0f;
+
+// Pass 4 -> r: 1 where this texel is a decal with decal around it.
+inline const char* SignSupportFragment() {
+    return R"GLSL(#version 150
+uniform sampler2D sMat;
+uniform vec4 uRef;   // width, height, stride (texels: width / 64, at least 1), unused
+out vec4 fragColor;
+void main() {
+    ivec2 S = ivec2(uRef.xy), c = ivec2(gl_FragCoord.xy);
+    if (texelFetch(sMat, c, 0).a <= 0.5) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    float n = 0.0;
+    int stride = max(int(uRef.z + 0.5), 1);
+    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+        ivec2 q = c + ivec2(i, j) * stride;
+        if (q.x >= 0 && q.y >= 0 && q.x < S.x && q.y < S.y && texelFetch(sMat, q, 0).a > 0.5) n += 1.0;
+    }
+    fragColor = vec4(n / 25.0 > 0.3 ? 1.0 : 0.0, 0.0, 0.0, 1.0);
+}
+)GLSL";
+}
+
+// Pass 5 -> the material layer: brick, rock and smooth as they were, a the whole sign.
+inline const char* SignFillFragment() {
+    return R"GLSL(#version 150
+uniform sampler2D sMat;
+uniform sampler2D sSupport;
+uniform vec4 uRef;   // width, height, reach (texels), unused
+out vec4 fragColor;
+ivec2 S;
+bool sign(ivec2 q) { return q.x >= 0 && q.y >= 0 && q.x < S.x && q.y < S.y && texelFetch(sSupport, q, 0).r > 0.5; }
+void main() {
+    S = ivec2(uRef.xy);
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    vec4 m = texelFetch(sMat, c, 0);
+    float a = 0.0;
+    if (sign(c)) a = 1.0;
+    else {
+        const ivec2 dirs[8] = ivec2[8](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1),
+                                       ivec2(1, 1), ivec2(1, -1), ivec2(-1, 1), ivec2(-1, -1));
+        int reach = int(uRef.z + 0.5), hits = 0;
+        for (int k = 0; k < 8; k++) {
+            for (int r = 1; r <= 64; r++) {
+                if (r > reach) break;
+                if (sign(c + dirs[k] * r)) { hits++; break; }
+            }
+        }
+        a = hits >= 5 ? 1.0 : 0.0;
+    }
+    fragColor = vec4(m.rgb, a);
 }
 )GLSL";
 }
@@ -453,7 +649,7 @@ inline bool Patch(std::string& fragment) {
         "        d = textureGrad(sTex0, vec3(uv.xy, vLayer), trPxGx, trPxGy);\n";
     }
     code +=
-        "        d.xyz *= (1.0 - min(uParallax.w * 1.5 * trPxCavity, 0.6)) * trPxShade * (1.0 - 0.18 * trPxWet);\n"
+        "        d.xyz *= (1.0 - min(uParallax.w * 1.5 * trPxCavity, 0.6)) * trPxShade;\n"
         // Dynamic lights (GetLight) see the tilted normal, so bricks catch a
         // flare on the side facing it; the strongest one also casts shadows.
         "        int trPxLight = -1;\n"
@@ -464,21 +660,17 @@ inline bool Patch(std::string& fragment) {
         "            if (trPxLight > 0) {\n"
         "                trPxLightShadow = mix(1.0, trPxShadow(normalize(uLightPos[trPxLight].xyz - vPos)),\n"
         "                                      min(uParallax.w * 2.5, 1.0));\n"
-        "                if (trPxWet > 0.0)\n"
-        "                    trPxGlint += trPxWet * uParallaxWet.z * trPxLightShadow *\n"
-        "                        trPxWetSpec(normalize(uLightPos[trPxLight].xyz - vPos)) * 1.5;\n"
         "            }\n"
         "        }\n"
         "        gl_FragDepth = trPxFragDepth();";
     f.replace(fetch, old.size(), code);
-    // The glint rides on the final lighting, so it is as bright as the spot.
+    // The debug view rides on the final lighting.
     // The final lighting line: TR1-3's brightness curve, or TR4-5's.
     std::string lit = "    d.xyz *= (pow(max((light), vec3(0.0, 0.0, 0.0)), uBrightness.xxx) + (light) * (1.0 - uBrightness.x) * 2.0) * 2.0; ";
     if (f.find(lit) == std::string::npos) lit = "    d.xyz *= light * 2.0;";
     const auto litAt = f.find(lit);
     if (litAt != std::string::npos && f.find(lit, litAt + 1) == std::string::npos)
-        f.insert(litAt + lit.size(), "\n    d.xyz += trPxGlint * clamp(dot(light, vec3(0.333)) * 2.0 + 0.15, 0.0, 1.5);"
-                                     "\n    if (trPxDebug.x >= 0.0) d.xyz = mix(d.xyz, trPxDebug * 0.55, 0.8);");
+        f.insert(litAt + lit.size(), "\n    if (trPxDebug.x >= 0.0) d.xyz = mix(d.xyz, trPxDebug * 0.55, 0.8);");
     // Conservative depth keeps early depth testing where the driver has it:
     // the hit only ever moves away from the eye.
     const auto firstLine = f.find('\n');
@@ -551,7 +743,7 @@ inline bool PatchItem(std::string& fragment) {
     code +=
         "        trPxUv = trParallax(trPxUv, vLayer, trPxGx, trPxGy, trPxDx, trPxDy, trPxSink, trPxShade);\n"
         "        d = textureGrad(sTex0, vec3(trPxUv, vLayer), trPxGx, trPxGy);\n"
-        "        d.xyz *= (1.0 - min(uParallax.w * 1.5 * trPxCavity, 0.6)) * trPxShade * (1.0 - 0.18 * trPxWet);\n"
+        "        d.xyz *= (1.0 - min(uParallax.w * 1.5 * trPxCavity, 0.6)) * trPxShade;\n"
         "        if (trPxDebug.x >= 0.0) d.xyz = mix(d.xyz, trPxDebug * 0.8, 0.8);\n"
         "    } else {\n"
         "        d = " + std::string(effects ? "enhancedEffectTexture" : "texture") + "(sTex0, vec3(vTexCoord.xy.xy, vLayer));\n"

@@ -39,10 +39,8 @@ struct Config {
     float parallaxBrickOffset = -10.f;   // percentage points added to the inner strength on bricks/blocks
     float parallaxRockOffset = 15.f;     // ...on rough rock and cave walls
     float parallaxSmoothOffset = -20.f;  // ...on smooth surfaces (metal, plaster)
-    float parallaxDecals = 1.f;          // depth painted signs/symbols keep, 0 (flat) .. 1
+    float parallaxDecals = 0.f;          // depth painted signs/symbols keep, 0 (flat, the default) .. 1
     bool  parallaxObjects = true;        // doors, crates, push-blocks, statues (restart)
-    float parallaxWetGlints = 1.f;       // glints on wet surfaces near the waterline, 0 (off) .. 3
-    float parallaxWetBand = 200.f;       // how far above the water surfaces count as wet (world units)
     float parallaxDebug = 0.f;           // VR Options "Parallax Debug": 0 off, 1 surface types, 2 depth map
     bool  parallaxDepthWrite = true;     // grooves recede in the depth buffer (bullet marks follow them)
     float parallaxShade = 0.4f;          // darkening at the bottom of grooves, 0..1
