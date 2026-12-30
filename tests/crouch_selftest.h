@@ -82,8 +82,10 @@ void TestCrouchParity() {
             nativeSpeed=state==86 ? -10 : 10;
             Tick();
             const Vec desired=Rotate(stick,yaw);
-            Check(std::fabs(beforeCollision.x-desired.x*10)<2 &&
-                  std::fabs(beforeCollision.z-desired.z*10)<2,"all crawl directions follow LS without reversing backward clips");
+            // LS back is a real crawl-back; a reversed stick lets the old gait stop.
+            const bool back=stick.z<0;const float pace=state==(back ? 81 : 86) ? 0.f : 10.f;
+            Check(std::fabs(beforeCollision.x-desired.x*pace)<2 &&
+                  std::fabs(beforeCollision.z-desired.z*pace)<2,"all crawl directions follow LS without reversing backward clips");
             Check(ticks==1 && collisions==1 && Field<PHD_3DPOS>(off::item_pos).y_pos==7,
                   "crawl correction advances animation, Y and collision exactly once");
             Check(!g_crouchDrive,"crawl steering scope ends at the simulation boundary");

@@ -1,0 +1,1015 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+dbg.cpp
+InlineHook.cpp
+Log.cpp
+stubs.cpp
+Generating Code...
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+DBG g1 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g1 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g1 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g1 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g1 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g1 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g1 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g1 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g1 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g2 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g2 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side1 b0 away0.25 reachFAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+FAIL: LG, RG, LT and RT each grab a lever
+FAIL: grabbing button never reaches the game
+FAIL: the holding hand's other button is blocked too
+FAIL: only the grabbing hand is busy
+FAIL: the grabbing hand alone is drawn on the lever
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: a loose grab survives the whole pull
+FAIL: either hand completes the native pull once
+FAIL: held button stays owned after completion
+0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 0 box -32 32
+DBG g3 side0 b0 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side0 b1 away0.25 reach0 ready1 cand-1 idx=0 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side1 b0 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32
+DBG g3 side1 b1 away0.25 reach0 ready1 cand-1 idx=1 hand -7 -714 -439 want -7 -714 -439 state 1 box -32 32

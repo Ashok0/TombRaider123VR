@@ -40,35 +40,39 @@ void ResetPhysicalSwitch() {
     g_switchGripDown=g_switchGripClaimed=false;
 }
 
-bool PhysicalSwitchReady() {
+bool PhysicalHandsReady(int busyStatus) {
     return g_switchDll && g_active && g_scenePoseValid && Gate() &&
         GameDllBound()==g_boundDll && GameDllBase()==g_boundBase &&
         Cfg().positionalTracking && Cfg().firstPersonHeadTranslation &&
-        LaraWaterStatus()==0 && *Ptr<int16_t>(g_boundDll->lara+2)==0 &&
+        LaraWaterStatus()==0 && *Ptr<int16_t>(g_boundDll->lara+2)>=0 &&
+        *Ptr<int16_t>(g_boundDll->lara+2)<=busyStatus &&
         !InteractionAligning() && VR().poseValid();
 }
+bool PhysicalSwitchReady() { return PhysicalHandsReady(0); }
 
-constexpr motiongun::Vec SwitchPalmMesh{62,40,0};
-bool SwitchPalmLocal(motiongun::Vec& palm) {
+constexpr motiongun::Vec SwitchPalmMesh{62,40,0}; // right hand; the left mesh mirrors x
+bool SwitchPalmLocal(int side,motiongun::Vec& palm) {
     auto* lara=*Ptr<uint8_t*>(g_boundDll->laraItem);
     if (!lara || !g_boundDll->objects) return false;
     const int object=*reinterpret_cast<const int16_t*>(lara+off::item_object_number);
     if (object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     motiongun::Frame bind{},inverse{};
-    if (!ReadIKBind(obj,15,0,nullptr,nullptr,10,bind) || !motiongun::Inverse(bind,inverse)) return false;
-    palm=motiongun::Transform(inverse,SwitchPalmMesh);
+    if (!ReadIKBind(obj,15,0,nullptr,nullptr,side ? 10 : 13,bind) || !motiongun::Inverse(bind,inverse)) return false;
+    palm=motiongun::Transform(inverse,{side ? SwitchPalmMesh.x : -SwitchPalmMesh.x,SwitchPalmMesh.y,SwitchPalmMesh.z});
     return true;
 }
 
-bool SwitchHand(motiongun::Vec& world) {
+bool SwitchHandAt(int side,motiongun::Vec& world) {
     motiongun::Frame wrist{};motiongun::Basis controller{};motiongun::Vec palm{};
-    if (!VR().poseValid() || !TrackedControllerWrist(1,wrist,controller,&palm)) return false;
+    if (!VR().poseValid() || !TrackedControllerWrist(side,wrist,controller,&palm)) return false;
     // Unattached calibrated palm: never feed the attached lever pose back into tracking.
-    SwitchPalmLocal(palm);
+    SwitchPalmLocal(side,palm);
     world=motiongun::Transform(wrist,palm);
     return true;
 }
+// The hand that owns (or is attempting) the current grab.
+bool SwitchHand(motiongun::Vec& world) { return SwitchHandAt(g_interactHand,world); }
 
 uint8_t* SwitchItem(const SwitchCandidate& candidate) {
     if (!g_switchDll || !g_boundDll || !g_boundBase || candidate.index<0 ||
@@ -219,6 +223,24 @@ int WallSwitchObject() {
     return g_boundDll->module[4]==L'1' ? 55 : g_boundDll->module[4]==L'2' ? 104 : 129;
 }
 
+// A hand close to a wall lever holds the point it is at. From further away,
+// take hold of the nearest part of the lever instead: a point floating well off
+// the handle would sweep a much larger arc than the lever itself.
+motiongun::Vec LeverContact(uint8_t* item,motiongun::Vec hand) {
+    if(!g_switchDll->getBounds) return hand;
+    const auto* bounds=reinterpret_cast<Fn_SwitchBounds>(g_boundBase+g_switchDll->getBounds)(item);
+    if(!bounds) return hand;
+    for(int i=0;i<3;++i) if(bounds[i*2]>bounds[i*2+1]) return hand;
+    const auto& pos=*reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos);
+    const auto flat=locomotion::Rotate({hand.x-pos.x_pos,hand.z-pos.z_pos},-locomotion::Radians(pos.y_rot));
+    const motiongun::Vec local{flat.x,hand.y-pos.y_pos,flat.z};
+    const auto closest=firstperson::ClampToBox(local,{float(bounds[0]),float(bounds[2]),float(bounds[4])},
+        {float(bounds[1]),float(bounds[3]),float(bounds[5])});
+    if(SwitchLength(Sub(closest,local))<=LiveWorldUnitsPerMetre()*.18f) return hand;
+    const auto world=locomotion::Rotate({closest.x,closest.z},locomotion::Radians(pos.y_rot));
+    return {pos.x_pos+world.x,pos.y_pos+closest.y,pos.z_pos+world.z};
+}
+
 bool BeginSwitchPreview(uint8_t* item,motiongun::Vec hand,uint64_t now) {
     using namespace motiongun;
     if(!g_boundDll->anims || !g_switchDll->calcMatrices || !g_switchDll->animate ||
@@ -251,6 +273,7 @@ bool BeginSwitchPreview(uint8_t* item,motiongun::Vec hand,uint64_t now) {
     for(int j=0;j<joints;++j) start[j]=SwitchJoint(probe,j);
     SwitchPoseMatrices(probe,p.path.poses[p.path.count-1]);
     float best=0;Vec local{};p.joint=-1;
+    const Vec reached=special ? hand : LeverContact(item,hand);
     const float scale=LiveWorldUnitsPerMetre();
     if(special) {
         Vec grip{};if(!SpecialGripPoint(item,hand,local,grip)) return false;
@@ -263,12 +286,12 @@ bool BeginSwitchPreview(uint8_t* item,motiongun::Vec hand,uint64_t now) {
     for(int j=0;!special && j<joints;++j) {
         Frame inverse{};if(!Inverse(start[j],inverse)) continue;
         const auto end=SwitchJoint(probe,j);
-        const Vec at=Add(inverse.origin,Transform(inverse.basis,Sub(hand,origin)));
-        const Vec delta=Sub(Add(end.origin,Transform(end.basis,at)),Sub(hand,origin));
+        const Vec at=Add(inverse.origin,Transform(inverse.basis,Sub(reached,origin)));
+        const Vec delta=Sub(Add(end.origin,Transform(end.basis,at)),Sub(reached,origin));
         const float travel=SwitchLength(delta);
         if(!SwitchFinite(end) || travel<scale*.04f || travel>scale*.8f ||
            delta.y*(state==1 ? 1.f : -1.f)<scale*.03f) continue;
-        const float score=travel/(1+SwitchLength(Sub(Sub(hand,origin),start[j].origin))/scale);
+        const float score=travel/(1+SwitchLength(Sub(Sub(reached,origin),start[j].origin))/scale);
         if(score>best) { best=score;p.joint=j;local=at; }
     }
     if(p.joint<0) return false;
@@ -286,11 +309,11 @@ bool BeginSwitchPreview(uint8_t* item,motiongun::Vec hand,uint64_t now) {
 }
 
 void AttachPhysicalSwitchHand(int hand,motiongun::Frame& wrist,motiongun::Vec trackedGrip) {
-    if(hand!=1 || !g_switchGripClaimed || !g_switchPreview.attached || !SwitchItem(g_switchGrab) || !PhysicalSwitchReady()) return;
+    if(hand!=g_interactHand || !g_switchGripClaimed || !g_switchPreview.attached || !SwitchItem(g_switchGrab) || !PhysicalSwitchReady()) return;
     // Anchor the visible REST hand's palm, not the independently calibrated gun
     // grip. Convert the canonical TRM palm through Lara's actual wrist bind.
     motiongun::Vec palm{};
-    if (SwitchPalmLocal(palm)) {
+    if (SwitchPalmLocal(hand,palm)) {
         wrist.origin=Sub(g_switchPreview.grip,Transform(wrist.basis,palm));
         return;
     }
@@ -353,15 +376,13 @@ bool UpdateSwitchPreview(uint8_t* item,motiongun::Vec hand,uint64_t now) {
 bool SwitchReach(uint8_t* target,uint8_t* lara,motiongun::Vec hand,float& distance,bool grabbed) {
     const int object=*reinterpret_cast<const int16_t*>(target+16);
     const int state=*reinterpret_cast<const int16_t*>(target+off::item_anim_state);
-    // All three games enter STOP through 11, then settle into idle loop 103.
-    // Requiring only the entry clip makes a stationary TR1/2 Lara ungrabbable.
-    const int animation=*reinterpret_cast<const int16_t*>(lara+off::item_anim_number);
+    // Any standing clip: turning or settling after a step must not disable the
+    // hand. The commit supplies native code's idle animation for its one call.
     const auto* special=SpecialSwitch(target);
     if ((object!=WallSwitchObject() && !special) || (special && special->wheel && special->game==2 && state!=0) || (state!=0 && state!=1) ||
         (*reinterpret_cast<const uint16_t*>(target+off::item_flags)&6) ||
         (*reinterpret_cast<const uint16_t*>(target+44)&0x100) ||
         *reinterpret_cast<const int16_t*>(lara+off::item_anim_state)!=2 ||
-        (animation!=11 && animation!=103) ||
         (*reinterpret_cast<const uint16_t*>(lara+off::item_flags)&8)) return false;
     const auto& pos=*reinterpret_cast<const PHD_3DPOS*>(target+off::item_pos);
     if (pos.x_rot || pos.z_rot) return false;
@@ -380,14 +401,15 @@ bool SwitchReach(uint8_t* target,uint8_t* lara,motiongun::Vec hand,float& distan
         nativeBounds[i*2]<-4096 || nativeBounds[i*2+1]>4096) return false;
     const auto& body=*reinterpret_cast<const PHD_3DPOS*>(lara+off::item_pos);
     const float height=float(body.y_pos)-float(pos.y_pos);
-    if (height<bounds[2] || height>bounds[3]) return false;
+    if (height<bounds[2]-128 || height>bounds[3]+128) return false; // a step or slope, not another floor
     const auto local=locomotion::Rotate({hand.x-pos.x_pos,hand.z-pos.z_pos},-locomotion::Radians(pos.y_rot));
     const auto bodyLocal=locomotion::Rotate({float(body.x_pos)-float(pos.x_pos),float(body.z_pos)-float(pos.z_pos)},-locomotion::Radians(pos.y_rot));
-    if (bodyLocal.z>nativeBounds[4] || (!grabbed && local.z>nativeBounds[5]+16)) return false;
     const float scale=LiveWorldUnitsPerMetre();
+    // A real hand can pass a little way into the wall behind the lever.
+    if (bodyLocal.z>nativeBounds[4] || (!grabbed && local.z>nativeBounds[5]+std::max(16.f,scale*.12f))) return false;
     const float dx=bodyLocal.x-std::clamp(bodyLocal.x,float(nativeBounds[0]),float(nativeBounds[1]));
     const float dz=bodyLocal.z-std::clamp(bodyLocal.z,float(nativeBounds[4]),float(nativeBounds[5]));
-    if (!std::isfinite(scale) || scale<=1 || dx*dx+dz*dz>scale*scale*.9f*.9f) return false;
+    if (!std::isfinite(scale) || scale<=1 || dx*dx+dz*dz>scale*scale*firstperson::reach::Body*firstperson::reach::Body) return false;
     if(grabbed && g_switchPreview.active && !g_switchPreview.valve) {
         // The moving handle can leave its original idle bounds, especially
         // when lifting it. Check the authored arc, including the grab offset.
@@ -403,7 +425,7 @@ bool SwitchReach(uint8_t* target,uint8_t* lara,motiongun::Vec hand,float& distan
         motiongun::Vec jointLocal{},grip{};
         if(!SpecialGripPoint(target,hand,jointLocal,grip)) return false;
         const auto delta=Sub(grip,hand);distance=motiongun::Dot(delta,delta);
-        const float radius=scale*(grabbed ? .25f : .10f);
+        const float radius=scale*(grabbed ? firstperson::reach::LeverHeld : firstperson::reach::Handle);
         return std::isfinite(distance) && distance<=radius*radius;
     }
     const float p[3]={local.x,hand.y-pos.y_pos,local.z};distance=0;
@@ -411,7 +433,7 @@ bool SwitchReach(uint8_t* target,uint8_t* lara,motiongun::Vec hand,float& distan
         const float d=p[i]-std::clamp(p[i],float(nativeBounds[2*i]),float(nativeBounds[2*i+1]));
         distance+=d*d;
     }
-    const float radius=scale*(grabbed ? .40f : .18f);
+    const float radius=scale*(grabbed ? firstperson::reach::LeverHeld : firstperson::reach::Handle);
     return std::isfinite(distance) && distance<=radius*radius;
 }
 
@@ -442,7 +464,13 @@ SwitchCandidate FindPhysicalSwitch(uint8_t* lara,motiongun::Vec hand,uint64_t no
         reinterpret_cast<Floor>(g_boundBase+g_boundDll->getFloor)(eye.x,eye.y,eye.z,&eye.room);
         ShotVector grip{int32_t(std::lround(hand.x)),int32_t(std::lround(hand.y)),
             int32_t(std::lround(hand.z)),eye.room,0};
-        if (!reinterpret_cast<Sight>(g_boundBase+los)(&eye,&grip)) continue;
+        if (!reinterpret_cast<Sight>(g_boundBase+los)(&eye,&grip)) {
+            // The hand itself may be inside the wall while the lever is in view.
+            const auto point=LeverContact(target,hand);
+            if(point.x==hand.x && point.y==hand.y && point.z==hand.z) continue;
+            grip={int32_t(std::lround(point.x)),int32_t(std::lround(point.y)),int32_t(std::lround(point.z)),eye.room,0};
+            if (!reinterpret_cast<Sight>(g_boundBase+los)(&eye,&grip)) continue;
+        }
         nearest={int16_t(i),*reinterpret_cast<const int16_t*>(target+18),
             AppFlag(drva::app_off::level),items,now,distance};
     }
@@ -474,6 +502,10 @@ void CommitPhysicalSwitch(int16_t index,uint8_t* target,uint8_t* lara,void* coll
     const auto flags=*Ptr<uint16_t>(g_boundDll->lara+60);
     auto& input=*Ptr<uint32_t>(g_boundDll->input);
     const auto savedInput=input;
+    // Satisfy only the native activation precondition; the actual clip is
+    // restored below without playing Lara's canned animation.
+    *reinterpret_cast<int16_t*>(lara+18)=2;
+    *reinterpret_cast<int16_t*>(lara+24)=g_boundDll->module[4]==L'3' ? 103 : 11;
     g_switchCommit=target;input|=0x40;
     g_hSwitchCollision.Original<Fn_SwitchCollision>()(index,lara,collision);
     g_switchCommit=nullptr;input=savedInput;

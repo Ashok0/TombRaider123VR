@@ -1,5 +1,5 @@
 #pragma once
-#include "MotionGunMath.h"
+#include "HandInteraction.h"
 #include <cstring>
 
 namespace tr::firstperson {
@@ -31,9 +31,18 @@ inline bool ButtonTouch(ButtonSurface face,motiongun::Vec previous,motiongun::Ve
     const auto delta=motiongun::Sub(current,previous);
     if(motiongun::Dot(delta,delta)>scale*scale*.4f*.4f) return false;
     const float plane=face.z-scale*.025f;
-    if(previous.z>=plane || current.z<plane || current.z>plane+scale*.12f) return false;
+    if(previous.z>=plane || current.z<plane || current.z>plane+scale*.20f) return false;
     const float t=(plane-previous.z)/(current.z-previous.z);
     const float x=previous.x+delta.x*t,y=previous.y+delta.y*t;
-    return x>=face.left && x<=face.right && y>=face.top && y<=face.bottom;
+    // The palm centre may miss a small button that the hand still covers.
+    const float margin=scale*.03f;
+    return x>=face.left-margin && x<=face.right+margin && y>=face.top-margin && y<=face.bottom+margin;
+}
+// A squeeze beside the button: in front of it, or slightly pushed through.
+inline bool ButtonNear(ButtonSurface face,motiongun::Vec hand,float scale,float& distance) {
+    if(!std::isfinite(hand.x+hand.y+hand.z) || !std::isfinite(scale) || scale<=1 || hand.z>face.z+scale*.12f) return false;
+    const motiongun::Vec closest{std::clamp(hand.x,face.left,face.right),std::clamp(hand.y,face.top,face.bottom),face.z};
+    const auto delta=motiongun::Sub(hand,closest);distance=std::sqrt(motiongun::Dot(delta,delta));
+    return distance<=scale*reach::Panel;
 }
 }

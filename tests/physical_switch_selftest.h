@@ -90,9 +90,14 @@ void TestPhysicalSwitch() {
         table.control=rva(reinterpret_cast<void*>(&FakeLeverControl));
         table.changes=rva(&leverChangePtr);table.ranges=rva(&leverRangePtr);table.commands=rva(&leverCommandPtr);
         dll.anims=rva(&leverAnims);dll.objects=rva(leverObjects);dll.phdMxptr=rva(&leverMatrixPtr);
-        auto* palmBind=reinterpret_cast<float*>(leverObjects+192)+10*16;
-        for(int i=0;i<16;++i) palmBind[i]=i%5==0 ? 1.f : 0.f;
-        palmBind[12]=-69;palmBind[13]=-5;palmBind[14]=4;
+        for(int joint:{10,13}) {
+            auto* palmBind=reinterpret_cast<float*>(leverObjects+192)+joint*16;
+            for(int i=0;i<16;++i) palmBind[i]=i%5==0 ? 1.f : 0.f;
+            palmBind[12]=joint==10 ? -69.f : 69.f;palmBind[13]=-5;palmBind[14]=4;
+        }
+        *reinterpret_cast<int16_t*>(leverObjects)=15;
+        testHands[0]={};testHands[1]={};testHands[0].valid=testHands[1].valid=true;
+        g_handInteraction={};g_interactHand=1;g_nativeIcons={};g_duckGrip=false;g_heightCrouch={};
         auto* object=leverObjects+WallSwitchObject()*off::object_stride;
         *reinterpret_cast<int16_t*>(object)=2;
         *reinterpret_cast<Fn_SwitchControl*>(object+24)=FakeLeverControl;
@@ -118,8 +123,10 @@ void TestPhysicalSwitch() {
             "regression distinguishes visible palm from displaced controller origin");
         Check(SwitchReach(leverItem,item,hand,distance,false),"nearby hand reaches native wall lever");
         Field<int16_t>(24)=12;
-        Check(!SwitchReach(leverItem,item,hand,distance,false),"non-idle clips cannot grab even with stale standing state");
-        Field<int16_t>(24)=int16_t(idleAnimation);
+        Check(SwitchReach(leverItem,item,hand,distance,false),"any standing clip can grab");
+        Field<int16_t>(24)=int16_t(idleAnimation);Field<int16_t>(18)=1;
+        Check(!SwitchReach(leverItem,item,hand,distance,false),"walking cannot grab");
+        Field<int16_t>(18)=2;
         Check(!SwitchReach(leverItem,item,Add(hand,{1000,0,0}),distance,false),"distant hand cannot grab");
         // Hand reach must work outside the native Action-icon zone in either
         // control scheme, without permitting remote or backside grabs.
@@ -143,9 +150,10 @@ void TestPhysicalSwitch() {
                 };
                 Check(reach(-450,0,-500) && reach(450,0,-500),"hand reaches lever outside native lateral and depth prompt zone");
                 Check(!FakeLeverPosition(leverReach,leverItem,item),"native Action reach rejects the same off-centre body pose");
-                Check(!reach(-1100,0,-150) && !reach(1100,0,-150) && !reach(0,0,-1100),"remote body cannot grab a lever");
+                Check(!reach(-2000,0,-150) && !reach(2000,0,-150) && !reach(0,0,-2100),"remote body cannot grab a lever");
+                Check(reach(0,0,-1400) && reach(0,228,-150),"larger reach: 1.4 m back, or half a step of floor height");
                 Check(reach(0,0,-500),"standing back from prompt zone still permits hand contact");
-                Check(!reach(0,101,-150) && !reach(0,0,100),"native vertical reach and backside rejection remain enforced");
+                Check(!reach(0,229,-150) && !reach(0,0,100),"native vertical reach and backside rejection remain enforced");
                 Check(leverReach[0]==-width && leverReach[1]==width && leverReach[4]==savedReach[4],"physical reach never rewrites native Action bounds");
             }
         }
@@ -232,7 +240,7 @@ void TestPhysicalSwitch() {
             if(cancel==5) { testControllerOffset[1].x+=.8f;Detour_PhysicalSwitchCollision(0,item,nullptr); }
             if(cancel==6) ResetPhysicalSwitch();
             if(cancel==7) { g_active=false;grip(1);g_active=true; }
-            if(cancel==8) { testHands[0].trigger=.2f;grip(1);testHands[0].trigger=0; }
+            if(cancel==8) { testHands[0].btnLower=testHands[0].btnUpper=true;grip(1);testHands[0].btnLower=testHands[0].btnUpper=false; }
             if(cancel==10) { testHands[0].btnLower=true;grip(1);testHands[0].btnLower=false; }
             if(cancel==11) { testHands[0].stickClick=testHands[1].stickClick=true;grip(1);testHands[0].stickClick=testHands[1].stickClick=false; }
             if(cancel==13) { Field<int16_t>(18)=1;AdvancePhysicalSwitch(item,nullptr,GetTickCount64());Field<int16_t>(18)=2; }
@@ -253,7 +261,84 @@ void TestPhysicalSwitch() {
         Check(leverActivations==activations+1 && UpdatePhysicalSwitchGrip(true,true,GetTickCount64()+1000),"completed grip cannot repeat or turn into Walk");
         grip(0);g_switchCandidate={};testHands[1].trigger=1;grip(1);
         Check((pad.Gamepad.wButtons&XB_X)!=0 && pad.Gamepad.bRightTrigger==255,"away from usable levers RG Walk and RT remain available");
-        testHands[1].trigger=0;
+        testHands[1].trigger=0;testHands[1].grip=0;testControllerOffset[1]={};grip(0);
+        // Either hand, grip or trigger: grab, own only that hand's buttons, pull, commit.
+        const auto both=[&](int side,int button,float value) {
+            (button ? testHands[side].trigger : testHands[side].grip)=value;BuildState(pad,shifted,true,chord);
+        };
+        const auto silent=[&]() { return !pad.Gamepad.wButtons && !pad.Gamepad.bLeftTrigger && !pad.Gamepad.bRightTrigger; };
+        for(int side:{0,1}) for(int button:{0,1}) for(float away:{0.f,.08f}) {
+            std::memcpy(leverItem,idleLever,sizeof(leverItem));ResetPhysicalSwitch();g_handInteraction={};
+            testMissingHand=1-side;testControllerOffset[side]={};
+            Field<int16_t>(24)=77; // turning on the spot
+            Field<PHD_3DPOS>(88)={0,0,-1300,0,0,0,0};
+            motiongun::Vec at{};Check(SwitchHandAt(side,at),"either hand has a tracked palm");
+            const auto place=[&](motiongun::Vec want) { const auto d=Sub(want,at);testControllerOffset[side]={d.x/1000,d.y/1000,d.z/1000}; };
+            const auto start=Add(hand,{0,0,-1000*away});
+            place(start);both(side,button,0);both(side,button,1);
+            Check(g_switchGripClaimed && g_interactHand==side,"LG, RG, LT and RT each grab a lever");
+            Check(silent(),"grabbing button never reaches the game");
+            both(side,1-button,1);Check(g_switchGripClaimed && silent(),"the holding hand's other button is blocked too");both(side,1-button,0);
+            Check(PhysicalInteractionHolds(side) && !PhysicalInteractionHolds(1-side),"only the grabbing hand is busy");
+            motiongun::Frame held{firstperson::IdentityBasis(),{1,2,3}},other=held;const auto shown=Add(g_switchPreview.grip,{5,6,7});
+            AttachPhysicalSwitchHand(side,held,shown);AttachPhysicalSwitchHand(1-side,other,shown);
+            Check(SwitchLength(Sub(held.origin,other.origin))>1 && other.origin.x==1,"the grabbing hand alone is drawn on the lever");
+            const int activationsNow=leverActivations;const auto offset=g_switchPreview.handOffset;
+            for(int i=0;i<g_switchPreview.path.count && !g_switchCompleted;++i) {
+                place(Sub(g_switchPreview.points[i],offset));AdvancePhysicalSwitch(item,nullptr,GetTickCount64());
+                Check(g_switchGripClaimed,"a loose grab survives the whole pull");
+            }
+            Check(leverActivations==activationsNow+1 && g_switchCompleted && Field<int16_t>(24)==77,"either hand completes the native pull once");
+            both(side,button,1);Check(silent(),"held button stays owned after completion");
+            both(side,button,0);Check(!g_switchGripClaimed && !g_handInteraction.presses.consumed,"release returns the button");
+            place(Add(hand,{2000,0,0}));both(side,button,1);
+            Check(!g_switchGripClaimed && (button ? (side ? pad.Gamepad.bRightTrigger : pad.Gamepad.bLeftTrigger)==255 :
+                (pad.Gamepad.wButtons&(side ? XB_X : XB_LEFT_SHOULDER))!=0),"away from objects every button keeps its normal binding");
+            place(start);both(side,button,1);Check(!g_switchGripClaimed,"a button already held does not grab in passing");both(side,button,0);
+        }
+        // Beside a native Action icon with no physical handle, a squeeze is Action.
+        *reinterpret_cast<Fn_SwitchCollision*>(object+64)=nullptr;
+        for(int side:{0,1}) for(int button:{0,1}) {
+            ResetPhysicalSwitch();g_handInteraction={};testMissingHand=1-side;testControllerOffset[side]={};
+            motiongun::Vec palm{};Check(ButtonHandPoint(side,palm),"palm beside icon");
+            const auto icon=[&](float sideways,float up) {
+                g_nativeIcons.points[0]={int32_t(palm.x+sideways*1000),int32_t(palm.y-up*1000),int32_t(palm.z)};
+                g_nativeIcons.count=1;g_nativeIcons.level=AppFlag(drva::app_off::level);g_nativeIcons.time=GetTickCount64(); };
+            both(side,button,0);icon(.3f,0);both(side,button,1);
+            Check(FirstPersonInteractAction() && silent(),"any squeeze beside an Action icon becomes Action alone");
+            both(side,button,0);Check(!FirstPersonInteractAction(),"releasing ends Action");
+            icon(.8f,0);both(side,button,1);Check(!FirstPersonInteractAction(),"distant icon leaves controls alone");both(side,button,0);
+            icon(.3f,1.5f);both(side,button,1);Check(!FirstPersonInteractAction(),"standing still needs a hand at the icon");both(side,button,0);
+            icon(.3f,0);g_nativeIcons.time-=1000;both(side,button,1);Check(!FirstPersonInteractAction(),"stale icon ignored");both(side,button,0);
+            *Ptr<int16_t>(dll.lara+2)=1;icon(.3f,0);both(side,button,1);Check(!FirstPersonInteractAction(),"busy standing hands stay native");both(side,button,0);
+            *Ptr<int16_t>(dll.lara+2)=0;
+            if(game==3) for(int crouch:{71,80}) for(int busy:{0,1}) {
+                *Ptr<int16_t>(dll.lara+40)=-1;
+                Field<int16_t>(18)=Field<int16_t>(20)=int16_t(crouch);*Ptr<int16_t>(dll.lara+2)=int16_t(busy);
+                icon(.5f,1.5f);both(side,button,1);
+                Check(FirstPersonInteractAction() && silent(),"crouched hand below a pickup icon picks up with any button");both(side,button,0);
+                icon(.8f,1.5f);both(side,button,1);Check(!FirstPersonInteractAction(),"crouched hand off to one side is not at the item");both(side,button,0);
+                *Ptr<int16_t>(dll.lara+2)=0;Field<int16_t>(18)=Field<int16_t>(20)=2;
+            } else if(game!=3) {
+                g_heightCrouch.active=true;icon(.5f,1.f);both(side,button,1);
+                Check(FirstPersonInteractAction(),"a real squat reaches down to TR1/2 pickups");both(side,button,0);g_heightCrouch={};
+            }
+            *reinterpret_cast<Fn_SwitchCollision*>(object+64)=FakeLeverCollision;leverSightBlocked=true;
+            icon(.1f,0);both(side,button,1);Check(!FirstPersonInteractAction(),"missing a physical lever does not start its canned animation");
+            both(side,button,0);leverSightBlocked=false;*reinterpret_cast<Fn_SwitchCollision*>(object+64)=nullptr;g_nativeIcons={};
+        }
+        testMissingHand=-1;
+        // LG held to duck, then RG: Action without standing up (TR3).
+        const auto dual=[&](int state) {
+            testHands[0].grip=testHands[1].grip=0;BuildState(pad,shifted,true,chord);
+            testHands[0].grip=1;BuildState(pad,shifted,true,chord);*Ptr<int16_t>(dll.lara+40)=-1;Field<int16_t>(18)=Field<int16_t>(20)=int16_t(state);
+            testHands[1].grip=1;BuildState(pad,shifted,true,chord);BuildState(pad,shifted,true,chord);
+            const auto buttons=pad.Gamepad.wButtons;Check(chord,"both grips are Action");
+            testHands[0].grip=testHands[1].grip=0;BuildState(pad,shifted,true,chord);Field<int16_t>(18)=Field<int16_t>(20)=2;return int(buttons);
+        };
+        Check(dual(2)==0,"standing dual-grip Action still releases Duck");
+        Check(dual(71)==(game==3 ? XB_LEFT_SHOULDER : 0) && dual(80)==(game==3 ? XB_LEFT_SHOULDER : 0),"crouched dual-grip Action keeps Duck held in TR3 only");
+        *reinterpret_cast<Fn_SwitchCollision*>(object+64)=FakeLeverCollision;testControllerOffset[0]={};g_handInteraction={};g_interactHand=1;
         ResetPhysicalSwitch();g_switchDll=nullptr;testHands[1].grip=0;testControllerOffset[1]={};
         g_hSwitchCollision.m_trampoline=g_hSwitchTestPosition.m_trampoline=g_hSwitchMovePosition.m_trampoline=nullptr;
     }

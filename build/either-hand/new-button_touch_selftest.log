@@ -1,0 +1,8 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+button_touch_selftest.cpp
+InlineHook.cpp
+Log.cpp
+stubs.cpp
+Generating Code...
+PASS: 27728 physical-switch/button checks (TR1-3)

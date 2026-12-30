@@ -303,6 +303,8 @@ stabilization::StanceEye g_stanceEye;
 stabilization::GripEyeAlignment g_gripEye;
 bool g_crouchDrive=false;
 float g_crouchTravelYaw=0;
+bool g_crouchBack=false;      // LS asks for a real crawl-back: Lara keeps facing the view
+bool g_crouchGaitChange=false; // the outgoing crawl gait is still stopping
 stabilization::MountBodyTransition g_mountBodyTransition;
 stabilization::MountRootHeight g_mountRootHeight;
 stabilization::MountCameraTransition g_mountCamera;
@@ -1188,7 +1190,7 @@ bool CanSteerCrouch(const uint8_t* item) {
 
 void ApplyCrouchTravelHeading(uint8_t* item) {
     if (!g_crouchDrive || item!=g_headingItem || !CanSteerCrouch(item)) return;
-    const bool backward=*reinterpret_cast<const int16_t*>(item+off::item_anim_state)==86;
+    const bool backward=g_crouchBack;
     // Backward clips have negative velocity and collision samples behind Lara.
     const int16_t facing=locomotion::Angle(g_crouchTravelYaw+(backward ? locomotion::Pi : 0));
     reinterpret_cast<PHD_3DPOS*>(item+off::item_pos)->y_rot=facing;
@@ -1242,8 +1244,12 @@ void __cdecl Detour_CalculateLaraMatrices(uint8_t* item) {
     g_hCalculateLaraMatrices.Original<Fn_CalculateLaraMatrices>()(item);
 }
 
+// This frame's native Action icons, before any HUD-only repositioning.
+struct NativeIcons { actionicon::Point points[20]{};int count=0,level=-1;uint64_t time=0; } g_nativeIcons;
+
 void __cdecl Detour_DrawActionIndicators() {
     const auto original = g_hDrawActionIndicators.Original<Fn_DrawActionIndicators>();
+    g_nativeIcons.count=0;
     if (!g_active || !g_boundDll || !g_boundBase || !VR().poseValid()) {
         original();
         return;
@@ -1254,6 +1260,8 @@ void __cdecl Detour_DrawActionIndicators() {
     auto* points = Ptr<actionicon::Point>(d.actionIndicator);
     actionicon::Point saved[20];
     std::memcpy(saved, points, count * sizeof(saved[0]));
+    std::memcpy(g_nativeIcons.points,points,count*sizeof(saved[0]));
+    g_nativeIcons.count=count;g_nativeIcons.level=AppFlag(drva::app_off::level);g_nativeIcons.time=GetTickCount64();
     const float nearZ = float(*Ptr<int32_t>(d.phdZNear)) / 16384.0f;
     const float farZ = float(*Ptr<int32_t>(d.phdZFar)) / 16384.0f;
     bool changed = false;
@@ -1955,7 +1963,8 @@ struct CrouchWeaponScope {
         if (status<0 || status>4) return;
         active=true;g_crouchWeaponScope=this;
         input=*Ptr<uint32_t>(g_boundDll->input);
-        mask=0x20u | (status>=2 ? 0x40u : 0u);
+        // Fire is 0x40 in tank controls, 0x2000000 in modern ones (lara_col_all4s).
+        mask=0x20u | (status>=2 ? 0x2000040u : 0u);
         *Ptr<uint32_t>(g_boundDll->input)&=~mask;
         // Native crawling needs free hands. Tracked weapons do not use its arm pose.
         *Ptr<int16_t>(g_boundDll->lara+2)=0;
@@ -2072,6 +2081,7 @@ motiongun::Vec NativeJointPoint(const uint8_t* item, int joint) {
 bool TrackedControllerWrist(int hand,motiongun::Frame& out,motiongun::Basis& controller,motiongun::Vec* gripLocal=nullptr);
 bool ReadIKBind(const uint8_t* obj,int count,int bones,const int32_t* mapping,
                 const float* poses,int joint,motiongun::Frame& bind);
+int g_interactHand=1; // Hand owning the current physical grab: 0 left, 1 right.
 #include "PhysicalSwitch.inl"
 #include "PhysicalButton.inl"
 
@@ -2708,6 +2718,7 @@ bool PistolBodyArmPose(uint8_t* item,float* joints,int count,int pass,bool captu
 }
 
 #include "PhysicalHolster.inl"
+#include "HandInteraction.inl"
 
 bool PrepareJumpArm(uint8_t* item,int hand,const motiongun::Frame& reference,motiongun::Frame (&chain)[3]) {
     const int state=*reinterpret_cast<const int16_t*>(item+off::item_anim_state);
@@ -4610,7 +4621,10 @@ void __cdecl Detour_AnimateLara(uint8_t* item) {
             const double distance=std::hypot(double(pos.x_pos)-before.x_pos,double(pos.z_pos)-before.z_pos);
             // Correct actual native displacement, including negative-speed stopping clips.
             // Collision still runs afterwards; leave authored relocations and Y untouched.
-            if (distance>0 && distance<=128) {
+            if (distance>0 && distance<=128 && g_crouchGaitChange) {
+                // The stick reversed: don't coast the old way while it stops.
+                pos.x_pos=before.x_pos;pos.z_pos=before.z_pos;
+            } else if (distance>0 && distance<=128) {
                 pos.x_pos=before.x_pos+int32_t(std::lround(std::sin(g_crouchTravelYaw)*distance));
                 pos.z_pos=before.z_pos+int32_t(std::lround(std::cos(g_crouchTravelYaw)*distance));
             }
@@ -5073,7 +5087,7 @@ bool PhysicalCrouchEligible(const uint8_t* item) {
 void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
     using namespace locomotion;
     FinishFirstPersonLanding(item);
-    g_crouchDrive=false;
+    g_crouchDrive=g_crouchBack=g_crouchGaitChange=false;
     LedgeCatchScope catchImpact(item);
     GroundJumpInputScope jumpInput(item,TurnTime());
     g_dragPrevious = g_dragCurrent;
@@ -5091,11 +5105,18 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
         if (CanSteerCrouch(item) && g_haveManualInput && !g_shifted && Length(g_manualLocal)>0) {
             const Vec world=Cfg().firstPersonMoveWithHead ? Rotate(g_manualLocal,head) : g_manualWorld;
             g_crouchDrive=true;g_crouchTravelYaw=std::atan2(world.x,world.z);
+            // LS back is a native crawl-back, feet first. Turning Lara round to
+            // crawl forward instead left her head at a vent's ledge, where the
+            // native crawl-to-hang (Back + Fire, drop BEHIND her) can't start.
+            // Once backing up, a wider sector keeps diagonals from flickering.
+            g_crouchBack=g_manualLocal.z<0 &&
+                -g_manualLocal.z>std::fabs(g_manualLocal.x)*(state==86 ? .5f : .9f);
+            g_crouchGaitChange=g_crouchBack ? state==81 : state==86;
             ApplyCrouchTravelHeading(item);
             const Vec decoded=SimulationStick(world,head,std::min(32767.f,Length(g_manualLocal)*32767.f));
             analog[0]=int16_t(std::round(decoded.x));analog[1]=int16_t(std::round(decoded.z));
             analog[2]=analog[3]=Angle(head);
-            input=(input&~Directions)|(state==86 ? Back : Forward);
+            input=(input&~Directions)|(g_crouchBack ? Back : Forward);
         }
         if (CanSteerMonkeyBars(item) && g_haveManualInput && !g_shifted && Length(g_manualLocal)>0) {
             // Native monkey controls read camTurn even though the rendered VR
@@ -5220,7 +5241,7 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
        CanWalk(item) && !UseLandingCamera(item))
         g_landingDip.Trigger(TurnTime(),fallBefore,Cfg().firstPersonLandingDip);
     g_groundMoveAction = 0;
-    g_crouchDrive=false;
+    g_crouchDrive=g_crouchBack=g_crouchGaitChange=false;
     g_stabilizeRoot = g_hardStopRoot = false;
     AdvancePhysicalButton(item,nativeCollision,GetTickCount64());
 }
@@ -6221,7 +6242,7 @@ void Remove() {
     g_hDrawInventoryItemHD.Remove();
     g_hClassicItemMatrix.Remove();g_classicBodyDll=nullptr;
     g_hCrouchDraw.Remove();
-    g_crouchDrive=false;g_crouchWeaponScope=nullptr;
+    g_crouchDrive=g_crouchBack=g_crouchGaitChange=false;g_crouchWeaponScope=nullptr;
     g_hGetJoints.Remove();
     g_hGetTargetOnLOS.Remove();
     g_hFireHarpoon.Remove();
@@ -6367,9 +6388,52 @@ void FirstPersonTrackingOriginChanged(float yawCorrection) {
 }
 
 bool FirstPersonSwitchGrip(bool down,bool allowed) {
-    return UpdatePhysicalSwitchGrip(down,allowed,GetTickCount64()) ||
-        (down && allowed && PhysicalButtonGrip());
+    return UpdatePhysicalSwitchGrip(down,allowed,GetTickCount64());
 }
+
+unsigned FirstPersonInteract(const float grip[2],const float trigger[2],unsigned eligible) {
+    auto& s=g_handInteraction;
+    const unsigned pressed=s.presses.Update(grip,trigger)&eligible;
+    const auto now=GetTickCount64();
+    if(s.owner>=0) {
+        const unsigned bit=1u<<s.owner;
+        if(!FirstPersonSwitchGrip((s.presses.down&bit)!=0,(eligible&bit)!=0)) s.owner=-1;
+    } else {
+        const bool ready=PhysicalSwitchReady();
+        // The left hand cannot grab while it is carrying a flare.
+        const int flare=BoundGame()==2 ? 8 : BoundGame()==3 ? 9 : -1;
+        for(int i=0;i<4 && s.owner<0 && ready;++i) if(pressed&(1u<<i)) {
+            if(!(i&1) && CurrentMotionWeapon()==flare) continue;
+            g_interactHand=i&1;
+            FirstPersonSwitchGrip(false,true); // each attempt is a fresh press
+            if(FirstPersonSwitchGrip(true,true)) {
+                s.owner=i;s.presses.consumed|=1u<<i;
+                LogF("vr-interact: grabbed with %s %s",i&1 ? "right" : "left",i<2 ? "grip" : "trigger");
+            }
+        }
+        if(s.owner<0) {
+            FirstPersonSwitchGrip(false,eligible!=0);
+            // Native crawling marks empty hands busy (1) but still allows pickups.
+            auto* lara=ready || PhysicalHandsReady(1) ? *Ptr<uint8_t*>(g_boundDll->laraItem) : nullptr;
+            if(!ready && !IsCrouchState(lara)) lara=nullptr;
+            for(int i=0;i<4 && lara;++i) if(pressed&(1u<<i)) {
+                if(ready && SqueezeButton(i&1,lara,now)) s.presses.consumed|=1u<<i;
+                else if(HandAtActionIcon(i&1,lara,now)) {
+                    s.presses.consumed|=1u<<i;s.action=i;
+                    LogF("vr-interact: native Action from %s %s",i&1 ? "right" : "left",i<2 ? "grip" : "trigger");
+                } else continue;
+                break;
+            }
+        }
+    }
+    if(s.action>=0 && !(s.presses.down&eligible&(1u<<s.action))) s.action=-1;
+    // The holding hand's other button must not draw, fire or walk either.
+    return s.presses.consumed | (s.owner>=0 ? 5u<<(s.owner&1) : 0u);
+}
+bool FirstPersonCrouched() {
+    return g_active && g_boundDll && g_boundBase && Gate() && CanUseCrouchCamera(*Ptr<uint8_t*>(g_boundDll->laraItem));
+}
+bool FirstPersonInteractAction() { return g_handInteraction.action>=0; }
 
 unsigned FirstPersonHolsterGrips(bool left,bool right,bool leftValid,bool rightValid,bool allowed) {
     return UpdatePhysicalHolsterGrips(left,right,leftValid,rightValid,allowed,GetTickCount64());

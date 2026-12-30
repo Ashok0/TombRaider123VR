@@ -127,6 +127,10 @@ uint8_t Trig(float v) {
 //   System is the left hand's lower face button, sending BACK. Touch has no
 //   Start or Back of its own, and putting either on a chord made it awkward to
 //   reach mid-play.
+// Left grip is holding Duck. Adding the right grip for Action must not make a
+// crouched Lara stand up before she can reach for anything.
+bool g_duckGrip=false;
+
 void BuildState(XState& out, bool& shifted, bool gameplay, bool& gripAction) {
     VRSystem::HandState h[2];
     VR().ReadControllers(h);
@@ -161,10 +165,16 @@ void BuildState(XState& out, bool& shifted, bool gameplay, bool& gripAction) {
     const unsigned holsterGrips=FirstPersonHolsterGrips(L.grip>.5f,R.grip>.5f,L.valid,R.valid,
         gameplay && !photoChord && !L.btnUpper);
     gripAction=gameplay && !holsterGrips && L.grip>.5f && R.grip>.5f;
-    const bool switchGrip = FirstPersonSwitchGrip(R.grip > 0.5f,
-        gameplay && !(holsterGrips&2) && !gripAction && !photoChord && !L.btnUpper && !L.btnLower &&
-        L.trigger <= 0.12f);
-    FirstPersonFlareMotion(gameplay && L.valid && !holsterGrips && !switchGrip && !gripAction &&
+    const bool crouchedAction=gripAction && g_duckGrip && FirstPersonCrouched();
+    unsigned eligible=0;
+    for(int hand=0;hand<2;++hand) if(gameplay && h[hand].valid && !photoChord && !L.btnUpper && !L.btnLower) {
+        if(!gripAction && !(holsterGrips&(1u<<hand))) eligible|=1u<<hand;
+        eligible|=4u<<hand;
+    }
+    const float grips[]={L.valid ? L.grip : 0.f,R.valid ? R.grip : 0.f};
+    const float triggers[]={L.valid ? L.trigger : 0.f,R.valid ? R.trigger : 0.f};
+    const unsigned taken=FirstPersonInteract(grips,triggers,eligible);
+    FirstPersonFlareMotion(gameplay && L.valid && !holsterGrips && !taken && !gripAction &&
         !L.btnUpper && !L.btnLower && !photoChord && L.trigger<=.12f && R.trigger<=.12f);
     uint16_t dpad = 0;
     if (Cfg().dpadShift && R.stickClick && !photoChord) {
@@ -188,18 +198,20 @@ void BuildState(XState& out, bool& shifted, bool gameplay, bool& gripAction) {
 
     // The two-grip gameplay chord is a second Action button. Do not send its
     // constituent Duck/Walk buttons, or they can interrupt a block push.
-    if (!gripAction && !(holsterGrips&1) && L.grip > 0.5f) b |= XB_LEFT_SHOULDER;
+    // A crouched Lara keeps the Duck she was already holding.
+    const bool duckGrip=(!gripAction || crouchedAction) && !(taken&1) && !(holsterGrips&1) && L.grip > 0.5f;
+    if (duckGrip) b |= XB_LEFT_SHOULDER;
+    g_duckGrip=duckGrip && gameplay; // a grip held in a menu is not a crouch
 
     // Walk modifier. X is what the game binds Walk to; RIGHT_SHOULDER also
     // keeps the optional RT+RB pitch chord reachable.
-    if (!gripAction && !switchGrip && !(holsterGrips&2) && R.grip > 0.5f)
+    if (!gripAction && !(taken&2) && !(holsterGrips&2) && R.grip > 0.5f)
         b |= static_cast<uint16_t>(XB_X | XB_RIGHT_SHOULDER);
 
     out.Gamepad.wButtons      = b;
-    out.Gamepad.bLeftTrigger  = Trig(L.trigger);    // Equip
-    // A nearby physical interaction owns RG+RT; do not draw/fire or enable
-    // the pitch chord while the right hand is operating it.
-    out.Gamepad.bRightTrigger = switchGrip ? 0 : Trig(R.trigger);
+    // A nearby physical interaction owns the button that started it.
+    out.Gamepad.bLeftTrigger  = (taken&4) ? 0 : Trig(L.trigger);    // Equip
+    out.Gamepad.bRightTrigger = (taken&8) ? 0 : Trig(R.trigger);    // Shoot
     shifted = (Cfg().dpadShift && R.stickClick && !photoChord);
     float lx = L.stickX, ly = L.stickY;
 
@@ -316,7 +328,7 @@ uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
         mine.Gamepad.wButtons &= static_cast<uint16_t>(~XB_Y);
     // Synthetic grip Action is added after physical Y is handled, so pushing
     // a block cannot be mistaken for a request to holster.
-    if (gripAction && !viewToggle && !graphicsToggle)
+    if ((gripAction || FirstPersonInteractAction()) && !viewToggle && !graphicsToggle)
         mine.Gamepad.wButtons |= XB_Y;
 
     // Transform the MERGED state so a physical Xbox pad has the same heading
@@ -331,7 +343,7 @@ uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
     // TR1/2 use posture only to hide the body; Duck/Jump can restore it.
     // Read the effective buttons after chords and holsters consumed their input.
     // TR3 still applies physical Duck inside simulation, after native debounce.
-    FirstPersonPhysicalDuck(gameplay && !gripAction && !photoChord && !viewToggle && !graphicsToggle,
+    FirstPersonPhysicalDuck(gameplay && (!gripAction || FirstPersonCrouched()) && !photoChord && !viewToggle && !graphicsToggle,
         !shifted && (jumpPressed || (mine.Gamepad.wButtons & XB_LEFT_SHOULDER)!=0));
     const bool walkPressed = (mine.Gamepad.wButtons & XB_X) != 0;
     FirstPersonInput(lx, ly, rx, shifted, jumpPressed, walkPressed);

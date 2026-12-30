@@ -128,9 +128,9 @@ public:
     void PollControllerProbe();
     // Confirmed shot: strong 80 ms burst on [0] left / [1] right.
     void GunShotHaptic(int hand);
-    // Physical button acknowledgement: right hand, using the existing
+    // Physical button acknowledgement in the pressing hand, using the existing
     // bounded 80 ms burst and Touch/Index haptic routing.
-    void ButtonPressHaptic() { GunShotHaptic(1); }
+    void ButtonPressHaptic(int hand) { GunShotHaptic(hand); }
     void LedgeCatchHaptic();
     void HolsterHoverHaptic(int hand,bool inside);
     void PumpReminderHaptic(int hand);

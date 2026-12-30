@@ -1,0 +1,13 @@
+physics_selftest.cpp
+GL.cpp
+InlineHook.cpp
+Log.cpp
+Generating Code...
+physics_selftest.obj : error LNK2019: unresolved external symbol "bool __cdecl tr::FirstPersonShotgunSlide(float * const)" (?FirstPersonShotgunSlide@tr@@YA_NQEAM@Z) referenced in function "void __cdecl tr::BoneSkinAfterValidate(bool)" (?BoneSkinAfterValidate@tr@@YAX_N@Z)
+physics_selftest.obj : error LNK2019: unresolved external symbol "bool __cdecl tr::FirstPersonWetSkin(float * const)" (?FirstPersonWetSkin@tr@@YA_NQEAM@Z) referenced in function "void __cdecl tr::BoneSkinAfterValidate(bool)" (?BoneSkinAfterValidate@tr@@YAX_N@Z)
+physics_selftest.obj : error LNK2019: unresolved external symbol "bool __cdecl tr::ParallaxPatchShader(class std::basic_string<char,struct std::char_traits<char>,class std::allocator<char> > &)" (?ParallaxPatchShader@tr@@YA_NAEAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z) referenced in function "void __cdecl tr::`anonymous namespace'::Detour_shader_init(struct tr::Shader *,int,int,char const *,char const *)" (?Detour_shader_init@?A0xf42a2598@tr@@YAXPEAUShader@2@HHPEBD1@Z)
+physics_selftest.obj : error LNK2019: unresolved external symbol "void __cdecl tr::ParallaxInvalidateProgram(unsigned int)" (?ParallaxInvalidateProgram@tr@@YAXI@Z) referenced in function "void __cdecl tr::`anonymous namespace'::Detour_shader_init(struct tr::Shader *,int,int,char const *,char const *)" (?Detour_shader_init@?A0xf42a2598@tr@@YAXPEAUShader@2@HHPEBD1@Z)
+physics_selftest.obj : error LNK2019: unresolved external symbol "void __cdecl tr::ParallaxNoteTextureCreate(int)" (?ParallaxNoteTextureCreate@tr@@YAXH@Z) referenced in function "void __cdecl tr::effectruntime::DetourCreate(int)" (?DetourCreate@effectruntime@tr@@YAXH@Z)
+physics_selftest.obj : error LNK2019: unresolved external symbol "void __cdecl tr::ParallaxNoteTextureUpload(int,int,int)" (?ParallaxNoteTextureUpload@tr@@YAXHHH@Z) referenced in function "void __cdecl tr::effectruntime::DetourUpdate(int,int,int,void *)" (?DetourUpdate@effectruntime@tr@@YAXHHHPEAX@Z)
+physics_selftest.obj : error LNK2019: unresolved external symbol "void __cdecl tr::ParallaxNoteTextureClass(int,int,char)" (?ParallaxNoteTextureClass@tr@@YAXHHD@Z) referenced in function "void __cdecl tr::effectruntime::DetourUpdate(int,int,int,void *)" (?DetourUpdate@effectruntime@tr@@YAXHHHPEAX@Z)
+C:\dev\TombRaider123VR\build\either-hand\out\own-old-physics_selftest\t.exe : fatal error LNK1120: 7 unresolved externals

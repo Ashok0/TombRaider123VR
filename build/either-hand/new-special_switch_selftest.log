@@ -1,0 +1,8 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+special_switch_selftest.cpp
+InlineHook.cpp
+Log.cpp
+stubs.cpp
+Generating Code...
+PASS: 75620 focused interaction checks (TR1-3)

@@ -91,9 +91,9 @@ void TestSpecials(const std::filesystem::path& gameRoot) {
     for(int profileIndex=0;profileIndex<9;++profileIndex) for(int state:{0,1}) for(int yaw:{0,1,2,3}) {
         const auto& profile=kSpecialSwitches[profileIndex];if(profile.wheel && profile.game==2 && state==1)continue;
         LoadSpecial(gameRoot/std::to_string(profile.game)/"DATA"/(std::string(levels[profileIndex])+".PDP"),profile.slot);
-        Reset(2,{},true);ResetPhysicalButtons();g_parkedSwitches.clear();g_switchPreview={};g_switchGripDown=g_switchGripClaimed=false;
+        Reset(2,{},true);ResetPhysicalButtons();g_parkedSwitches.clear();g_switchPreview={};g_switchGripDown=g_switchGripClaimed=false;g_interactHand=1;g_handInteraction={};
         dll.module=profile.game==2 ? L"tomb2.dll" : L"tomb3.dll";
-        const auto base=std::min(reinterpret_cast<uint64_t>(module),reinterpret_cast<uint64_t>(&SpecialMatrices))&~0xffffull;
+        const auto base=reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr)); // below every fixture function and object
         const auto delta=uint32_t(reinterpret_cast<uint64_t>(module)-base);g_boundBase=base;
         for(auto* f:{&dll.laraItem,&dll.camera,&dll.analogInput,&dll.input,&dll.lara}) *f+=delta;
         auto rva=[&](const void* p){return uint32_t(reinterpret_cast<uint64_t>(p)-base);};
@@ -134,7 +134,7 @@ void TestSpecials(const std::filesystem::path& gameRoot) {
         if(!UpdatePhysicalSwitchGrip(true,true,++now)) {
             auto candidate=FindPhysicalSwitch(item,hand,now);
             std::fprintf(stderr,"grab failed %s state=%d yaw=%d ready=%d candidate=%d begin=%d paths=%d joint=%d\n",profile.name,state,yaw,PhysicalSwitchReady(),candidate.index,BeginSwitchPreview(leverItem,hand,now),g_switchPreview.path.count,g_switchPreview.joint);
-            Check(false,"Right Grip acquires special object");
+            Check(false,"a hand acquires special object");
         }
         Check(g_switchPreview.active && g_switchPreview.valve==profile.wheel && leverMatrixPtr==leverStack,"authored trajectory built and stack restored");
         const auto originHand=hand,originalOffset=testControllerOffset[1];

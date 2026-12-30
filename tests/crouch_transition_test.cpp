@@ -16,6 +16,37 @@ void TransitionSetup(int state,int required,int status,bool modern=true,int game
     testViewRight=testViewForward=testViewRise=0;
     testControllerOffset[0]=testControllerOffset[1]={};
 }
+uint32_t ventAction=0x40;
+Vec ventBack{};float ventEdge=0;
+void __cdecl VentAnimate(uint8_t*) {
+    Field<int16_t>(18)=Field<int16_t>(20);
+    auto& p=Field<PHD_3DPOS>(88);const int state=Field<int16_t>(18);
+    const float speed=state==81 ? 12.f : state==86 ? -12.f : 0.f,yaw=Radians(*Ptr<int16_t>(dll.lara+254));
+    p.x_pos+=int32_t(std::lround(std::sin(yaw)*speed));p.z_pos+=int32_t(std::lround(std::cos(yaw)*speed));
+}
+// Reproduces lara_col_all4s: state 80 needs Back, a drop BEHIND the body and
+// the scheme's fire bit to hang, or it only crawls.
+void __cdecl VentAboveWater(uint8_t* lara,void*) {
+    const auto state=Field<int16_t>(18);auto& goal=Field<int16_t>(20);auto& p=Field<PHD_3DPOS>(88);
+    const uint32_t input=*Ptr<uint32_t>(dll.input);
+    const auto drop=[&](float ahead) {
+        const float yaw=Radians(p.y_rot);
+        return (p.x_pos+std::sin(yaw)*ahead)*ventBack.x+(p.z_pos+std::cos(yaw)*ahead)*ventBack.z>ventEdge;
+    };
+    if(state==88) { Detour_AnimateLara(lara);return; }
+    if(state==81 && !(input&1)) goal=80;
+    if(state==86 && !(input&2)) goal=80;
+    *Ptr<int16_t>(dll.lara+254)=p.y_rot;
+    Detour_AnimateLara(lara);
+    const auto now=Field<int16_t>(18);
+    if((now==86 && drop(-250)) || (now==81 && drop(250))) { goal=80;return; }
+    if(now!=80) return;
+    if(input&1) { if(!drop(256)) goal=81; }
+    else if(input&2) {
+        if(!drop(-300)) goal=86;
+        else if(input&ventAction) goal=Field<int16_t>(18)=88;
+    }
+}
 }
 int main() {
     TransitionSetup(80,71,1);
@@ -35,7 +66,7 @@ int main() {
         const auto expected=Rotate(Vec{.6f,.8f},1.1f);
         Check(g_haveManualInput && turn==0 && Length(g_manualWorld-expected)<.001f,"crawl intent follows headset yaw in both control modes");
         nativeSpeed=state==86 ? -10 : 10;Tick();
-        Check(std::fabs(beforeCollision.x-expected.x*10)<2 && std::fabs(beforeCollision.z-expected.z*10)<2,"production simulation sends forward and backward crawl toward headset-relative intent");
+        Check(std::fabs(beforeCollision.x-expected.x*(state==86 ? 0 : 10))<2 && std::fabs(beforeCollision.z-expected.z*(state==86 ? 0 : 10))<2,"crawl follows headset-relative intent; an outgoing backward gait stops first");
         Check(ticks==1 && collisions==1 && Field<PHD_3DPOS>(88).y_pos==7 && !g_crouchDrive,"native animation and collision run once and steering scope ends");
         Check(Field<int16_t>(22)==queued && *Ptr<int16_t>(dll.lara+2)==status,"simulation preserves queued posture and native hands-busy status");
         wall=true;const auto before=Field<PHD_3DPOS>(88);Tick();
@@ -126,5 +157,40 @@ int main() {
         Check(std::fabs(firstperson::BodyAngle(g_bodyFollower.yaw))<.2f,
             "the next standing physical turnaround retains normal response");
     }
+    // Vent ledge: LS back, then RT, must reach crawl-to-hang.
+    const auto oldAnimate=g_hAnimateLara.m_trampoline,oldAbove=g_hLaraAboveWater.m_trampoline;
+    for(bool modern:{false,true}) for(float side:{-.5f,0.f,.5f}) for(int hold:{0,1,2}) {
+        const auto setup=[&](int state,int status) {
+            TransitionSetup(state,0,status,modern);
+            g_hAnimateLara.m_trampoline=reinterpret_cast<void*>(&VentAnimate);
+            g_hLaraAboveWater.m_trampoline=reinterpret_cast<void*>(&VentAboveWater);
+            Field<PHD_3DPOS>(88)=PHD_3DPOS{};
+        };
+        setup(80,1);ventAction=modern ? 0x2000000u : 0x40u;
+        const float view=Wrap(g_heading.base+testHeadYaw);auto& pos=Field<PHD_3DPOS>(88);auto& state=Field<int16_t>(18);
+        pos.y_rot=Angle(view);ventBack={-std::sin(view),-std::cos(view)};ventEdge=600;
+        const auto stick=[&](float sx,float sz) { float x=sx,z=sz,turn=0;FirstPersonInput(x,z,turn,false,false); };
+        float furthest=0;
+        for(int tick=0;tick<120 && state!=88;++tick) {
+            stick(side,-.8f);const bool rt=hold==1 || (hold==2 && tick>80);
+            *Ptr<uint32_t>(dll.input)=0x20000000u|(rt ? ventAction : 0);
+            Detour_LaraAboveWater(item,nullptr);
+            furthest=std::max(furthest,pos.x_pos*ventBack.x+pos.z_pos*ventBack.z);
+            Check(state==88 || std::fabs(Wrap(Radians(pos.y_rot)-view))<3.1415927f/4,"backing up keeps Lara facing the view");
+        }
+        Check(furthest>250,"LS back crawls feet first to the ledge");
+        Check((state==88)==(hold!=0),"RT at the ledge starts crawl-to-hang, and only RT does");
+        setup(86,1);ventEdge=1e9f;
+        for(int tick=0;tick<10;++tick) { stick(0,.8f);*Ptr<uint32_t>(dll.input)=0x20000000u;Detour_LaraAboveWater(item,nullptr); }
+        Check(state==81 && pos.x_pos*ventBack.x+pos.z_pos*ventBack.z<-20,"LS forward after backing up crawls forward");
+        // Armed: the trigger belongs to the tracked gun, never to the ledge.
+        setup(80,4);*Ptr<int16_t>(dll.lara+4)=*Ptr<int16_t>(dll.lara+6)=1;g_hLaraGun.m_installed=true;ventEdge=0;
+        stick(0,-.8f);*Ptr<uint32_t>(dll.input)=0x20000000u|ventAction;
+        Check(CrouchWeaponsEligible(item),"armed crawl fixture owns its tracked gun");
+        Detour_LaraAboveWater(item,nullptr);
+        Check(state!=88 && (*Ptr<uint32_t>(dll.input)&ventAction) && *Ptr<int16_t>(dll.lara+2)==4,"drawn guns keep the trigger while crawling");
+        g_hLaraGun.m_installed=false;
+    }
+    g_hAnimateLara.m_trampoline=oldAnimate;g_hLaraAboveWater.m_trampoline=oldAbove;
     std::printf("PASS: %d focused crouch-transition checks (TR3 fix, TR1/2 guards)\n",checks);
 }

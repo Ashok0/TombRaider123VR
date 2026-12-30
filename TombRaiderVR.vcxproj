@@ -195,6 +195,8 @@
     <ClInclude Include="src\SpecialSwitch.inl" />
     <ClInclude Include="src\ValveTurn.h" />
     <ClInclude Include="src\PhysicalButton.inl" />
+    <ClInclude Include="src\HandInteraction.h" />
+    <ClInclude Include="src\HandInteraction.inl" />
     <ClInclude Include="src\ButtonTouch.h" />
     <ClInclude Include="src\SwitchAddresses.inl" />
     <ClInclude Include="src\SwitchPosePath.h" />

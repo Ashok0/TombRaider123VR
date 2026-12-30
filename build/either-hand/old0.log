@@ -1,0 +1,7 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+switch_reach_selftest.cpp
+C:\dev\TombRaider123VR\build\either-hand\old\tests\locomotion_selftest.cpp(17): fatal error C1083: Cannot open include file: '../tools/TrackingTestClock.h': No such file or directory
+InlineHook.cpp
+Log.cpp
+Generating Code...

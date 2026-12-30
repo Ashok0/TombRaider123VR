@@ -215,9 +215,12 @@ Remastered graphics. Every INI setting named here is under `[VR]` in
 
 ### Physical interactions (first person, weapons holstered)
 
-- **Wall levers (TR1-3).** Hold RG near the handle and move it along its arc.
+- **Either hand, any squeeze.** LG, RG, LT or RT beside a lever, wheel, button,
+  pickup, keyhole or other Action icon uses it. Crouched Lara can pick things up too.
+- **Wall levers (TR1-3).** Squeeze near the handle and move it along its arc.
   Partial pulls survive letting go and regripping.
-- **Push buttons (TR2/3).** Touch the visible face with either controller.
+- **Push buttons (TR2/3).** Touch the visible face, or squeeze beside it. The hand
+  that pressed vibrates.
 - **Small wall switches (TR2/3).** Grip the handle and move it through its
   travel.
 - **Airlock wheels (TR2/3).** Grip the rim and rotate it around the axle.
@@ -276,8 +279,10 @@ grips and sticks are the same. "FP" means first person.
 | MP5 scope | Raise the MP5's eyepiece to your eye | TR3 FP |
 | Pump the shotgun | Push the left controller forward after each shot | FP; `FirstPersonShotgunPump=1` |
 | Throw a lit flare | Swing the left controller | TR2/3 FP |
-| Pull a lever, small switch or airlock wheel | Hold RG on the handle or rim, then move it | FP, weapons holstered |
-| Press a push button | Touch it with either controller | TR2/3 FP, weapons holstered |
+| Pull a lever, small switch or airlock wheel | Hold LG, RG, LT or RT within about 30 cm of the handle or rim, then move that hand | FP, weapons holstered |
+| Press a push button | Touch it with either controller, or squeeze within about 25 cm | TR2/3 FP, weapons holstered |
+| Pick up / use beside an Action icon | Squeeze LG, RG, LT or RT with that hand near it | FP, weapons holstered; crouched, reach anywhere below the icon |
+| Hang from a vent ledge | Crawl back with LS down, then RT at the edge | TR3 FP |
 | Toggle first/third person | Y + LT | Gameplay; also recalibrates the head/controller reference |
 | Toggle Classic/Remastered graphics | Y + RT | Gameplay and title ring |
 | Open inventory / menu | X | Works with weapons drawn |
@@ -875,7 +880,7 @@ snapshots below. The game starts in third person; **Y + LT** toggles first perso
 | Climbing and body recovery | Ledge and TR3 monkey-bar arms preserve native grip contacts with stable elbows. Mount draws show only hands with opaque black wrist caps. Arms return on the first standing or ground-movement frame, without waiting for recovery timers. The mount-to-standing camera blend defaults to 160 ms; original torso, arm and wrist recovery timing is retained. |
 | Native VR Options | **Options > VR Options** is inside the existing title-ring Options page, not a new ring object or popup. Controller Type, Color Scheme and Hybrid Modern/Tank Controls display their selected values. Dark is the default; Brighter applies immediately. |
 | Valve Index | Optional SteamVR action bindings separate face buttons from grip squeeze. `ValveIndexControllers=0` remains the default; choosing Index requires restarting and the shipped bindings folder. |
-| Physical switches | Ordinary TR1–3 wall levers support direct RG grabs without an Action icon, calibrated palm attachment and retained partial travel. TR2/3 add touch push buttons, small wall levers and rotating airlock wheels. See coverage below. |
+| Physical switches | Ordinary TR1–3 wall levers support direct grabs with either hand's grip or trigger, without an Action icon, calibrated palm attachment and retained partial travel. TR2/3 add touch push buttons, small wall levers and rotating airlock wheels. See coverage below. |
 | Physical flare throwing | In TR2/3 Remastered first person, swing the left controller to throw a lit flare. No release button is required; left grip retains crouch. TR1 has no flares. |
 | Other parity fixes | Full-body IK, holsters and feedback, pistol/flare tracking, spatial inventory, controller polling, water-exit handling, ordinary-landing stabilization, costume cuffs and controller-arm shadows remain included. See the dated port notes for their individual scopes. |
 
@@ -892,8 +897,8 @@ for its equivalent face buttons.
 | Backward hop (optional) | Enable `HybridModernTankControls=1`, then RG + LS down, **third person only**, without Jump. |
 | First-person backward walking | LS down; holding RG retains the existing first-person behavior. |
 | Physical crouch | Lower the headset after calibrating upright; rise to release. TR3 crouches natively; TR1/2 only hide the body. |
-| Physical lever/airlock wheel | Hold RG on the handle/rim and move the right controller; release/regrab to continue. |
-| Physical push button, TR2/3 | Touch the face with either controller, then withdraw before pressing again. |
+| Physical lever/airlock wheel | Hold either grip or trigger near the handle/rim and move that controller; release/regrab to continue. |
+| Physical push button, TR2/3 | Touch the face with either controller, then withdraw before pressing again; or squeeze beside it. |
 | Throw lit flare, TR2/3 | Swing the left controller in Remastered first person; no grip release required. |
 | Native Action / block pushing | Y or both grips. Native Action remains available for all interactions. |
 | VR Options | Open the original Options item in the title or in-game inventory ring, scroll to VR Options, then use Up/Down and Left/Right or Select. |
@@ -905,7 +910,7 @@ Action icon need not be visible. Native Y/Action remains available; third-person
 object interactions retain their original controls.
 
 Each successful physical push-button activation in TR2/3 gives a short
-80 ms vibration on the **right controller**, even when the left hand presses.
+80 ms vibration on **the controller that pressed it**.
 Holding contact or a rejected activation does not repeat the feedback. It
 uses the existing Touch/Index haptics path automatically, with no new INI
 setting. TR1 has no supported push-button family, and this collection has
@@ -913,7 +918,7 @@ no matching physical numeric-keypad path.
 
 | Mechanism | Games | Physical input |
 |---|---|---|
-| Ordinary wall levers | TR1, TR2, TR3 | Right Grip near the visible handle, then move along its arc. Partial pulls survive release, movement and regrabbing without snapping back. See [first-person lever controls](#first-person). |
+| Ordinary wall levers | TR1, TR2, TR3 | Either grip or trigger near the visible handle, then move along its arc. Partial pulls survive release, movement and regrabbing without snapping back. See [first-person lever controls](#first-person). |
 | Push buttons | TR2, TR3, including supported expansion meshes | Touch the visible face with either controller. Both idle faces of reversible buttons are supported. See [push buttons](#touching-push-buttons-in-vr-tr23). |
 | Small wall switches | TR2, TR3 | Grip the handle and move through the authored travel in either direction. See [small switches and airlocks](#physical-small-switches-and-airlock-wheels-tr23). |
 | Airlock wheels | TR2, TR3 | Grip the rim and rotate around the axle. Regripping retains partial rotation; TR2 one-way and TR3 reversible native rules remain. See [airlock wheels](#physical-small-switches-and-airlock-wheels-tr23). |
@@ -2670,37 +2675,39 @@ Y is applied after the Y+trigger view/graphics chords, so gripping while using
 a trigger does not switch modes.
 
 In first person, holster weapons, stand within grabbing reach of an
-ordinary wall lever, and hold **Right Grip** with the right hand near it. Move
+ordinary wall lever, and hold **either hand's grip or trigger** with that hand near it. Move
 your hand through the lever's travel: the lever and Lara's IK hand follow the
 native animation path, including pauses and reversals. Releasing before the end
 stop leaves the lever at its current position without activation. Walk into
 reach and regrab to resume; an off-centre regrab does not jump or rewind the lever.
-Small deviations from the arc pause travel while RG keeps the hand attached;
+Small deviations from the arc pause travel while the held button keeps the hand attached;
 returning to the arc resumes the pull. Brief controller occlusion (up to 750 ms)
 and simulation stalls also retain the grab. Moving Lara, prolonged tracking loss,
 or pulling more than 60 cm from the arc releases it while retaining progress.
 Reaching the end activates the native switch once without
 moving Lara or switching the camera to third person. Release before grabbing
-again. In first person, Right Grip still means Walk away from a lever.
+again. In first person, every button keeps its usual meaning away from a lever.
 The [third-person backward-hop shortcut](#third-person-backward-hop) is separate.
 Both-grip Action, menus,
 Photo Mode and Y/trigger chords take priority.
 
-The Action icon does not need to be visible or active. Squeezing Right Grip
-queries nearby wall levers directly using the visible calibrated palm (18 cm to grab),
+The Action icon does not need to be visible or active. Squeezing a grip or trigger
+queries nearby wall levers directly using that hand's calibrated palm (30 cm to grab),
 independently of the native
-horizontal Action zone. Lara must remain within 90 cm horizontally of the
+horizontal Action zone. Lara must remain within 1.5 m horizontally of the
 lever's mesh, on its usable side and within native floor-height limits.
 Native Y/Action bounds and third-person controls are unchanged. A clear line
-from the eye to the hand is required. The pull updates on Lara's simulation tick
+from the eye to the hand or handle is required. The pull updates on Lara's simulation tick
 even without a native switch collision visit.
 Once grabbed, ordinary and small levers use their moving animation path for
 hand reach, so lifting a handle beyond its resting bounds does not detach it.
-RG takes priority over RT at supported levers, small switches and airlock wheels:
-RT neither cancels the grab nor draws/fires a weapon during it. RG within 10 cm
-of a supported push-button face also consumes RT while touch operates the button.
-Away from these interactions, RT and RG retain their usual functions.
-LT, System, Photo Mode and Action still cancel a grab.
+The hand that is grabbing owns both of its buttons, so its trigger neither cancels
+the grab nor draws/fires a weapon. A squeeze within 25 cm of a push-button face
+presses it. Beside any other Action icon (pickups, keyholes, sockets) a squeeze
+acts as native Action: within 45 cm of the icon standing, or anywhere below it and
+within 60 cm sideways while crouched, crawling or physically squatting.
+Away from these interactions every button retains its usual function.
+Drawing a weapon, System, Photo Mode and Action still cancel a grab.
 
 This interaction is ported from TR4/5 for TR1, TR2 and TR3 ordinary wall levers.
 Underwater switches and other unsupported special
@@ -4107,7 +4114,7 @@ are supported, including the exposed reverse face of the rotating button.
 
 Coverage uses 14 measured PUSH_SWITCH mesh variants in TR2/3, including matching
 expansion assets. TR1 has no corresponding native push-button object; ordinary
-wall levers retain their existing Right Grip interaction. Small lever switches and airlock wheels have dedicated Right Grip interactions;
+wall levers, small lever switches and airlock wheels have their own grab interactions, with either hand;
 underwater switches retain their native interaction.
 
 The native collision/control handlers own button animation, timers and linked
@@ -4123,8 +4130,8 @@ installed meshes and PDP poses without loading a game DLL. Confirmed in the head
 #### Physical small switches and airlock wheels (TR2/3)
 
 With weapons holstered in first person, grab a small wall switch handle with
-Right Grip and move it through its authored travel. Both directions work.
-For airlock wheels, grab the rim with Right Grip and rotate your hand around
+either grip or trigger and move it through its authored travel. Both directions work.
+For airlock wheels, grab the rim the same way and rotate your hand around
 the axle. Release and re-grab to continue; partial progress is retained and
 reverse hand movement unwinds it. The Action icon is not required.
 
@@ -4180,7 +4187,8 @@ with guns drawn or holstered. Native clearance, animation, gravity and collision
 still decide the outcome; the input/camera override lasts only for the native tick.
 
 First-person movement is restored to its pre-shortcut behavior: LS back remains
-continuous backward walking, including with RG held. Vent crawling is unchanged.
+continuous backward walking, including with RG held. In TR3 vents LS back crawls
+feet first, so RT at the edge can lower Lara into a hang.
 Jump, Action, roll/drop, shifted D-pad input, menus, vehicles and scripted control
 take priority. A selected first-person view temporarily suspended by a native
 camera does not enable the shortcut. The earlier D-pad ledge-hang proposal was

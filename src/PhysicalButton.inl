@@ -62,7 +62,7 @@ bool ButtonFrame(uint8_t* target,const uint8_t* object,const firstperson::Button
     }
     return SwitchFinite(world) && motiongun::Inverse(world,inverse);
 }
-bool ActivatePhysicalButton(int16_t index,uint8_t* target,uint8_t* lara,void* collision) {
+bool ActivatePhysicalButton(int16_t index,uint8_t* target,uint8_t* lara,void* collision,int hand) {
     if(!ButtonReady(target)) return false;
     uint8_t animation[10],angles[12],position[40];
     std::memcpy(animation,lara+18,sizeof(animation));std::memcpy(position,lara+off::item_pos,sizeof(position));
@@ -82,7 +82,7 @@ bool ActivatePhysicalButton(int16_t index,uint8_t* target,uint8_t* lara,void* co
     const bool activated=(*reinterpret_cast<uint16_t*>(target+off::item_flags)&6)==2;
     // The native control loop owns animation, timer and linked-door triggers.
     if(activated) {
-        VR().ButtonPressHaptic();
+        VR().ButtonPressHaptic(hand); // the hand that pressed it
         LogF("vr-button: touched push button item=%d; native control continues",index);
     }
     return activated;
@@ -97,37 +97,13 @@ bool ButtonSight(uint8_t* lara,motiongun::Vec hand) {
     ShotVector end{int32_t(std::lround(hand.x)),int32_t(std::lround(hand.y)),int32_t(std::lround(hand.z)),eye.room,0};
     return reinterpret_cast<Sight>(g_boundBase+g_boundDll->los)(&eye,&end)!=0;
 }
-// Claim RG/RT near a supported push-button face without claiming the lever
-// preview: touch still drives the actual button and its native activation.
-bool PhysicalButtonGrip() {
-    if(!PhysicalSwitchReady() || g_boundDll->module[4]==L'1') return false;
-    auto* lara=*Ptr<uint8_t*>(g_boundDll->laraItem);
-    if(!lara || (*reinterpret_cast<uint16_t*>(lara+off::item_flags)&8)) return false;
-    const int state=*reinterpret_cast<int16_t*>(lara+18);
-    if(state!=2 && !(g_boundDll->module[4]==L'3' && (state==71 || state==80))) return false;
-    auto* items=*Ptr<uint8_t*>(g_switchDll->items);const int count=*Ptr<int32_t>(g_switchDll->count);
-    motiongun::Vec hand{};
-    if(!items || count<1 || count>32768 || !ButtonHandPoint(1,hand)) return false;
-    const float scale=LiveWorldUnitsPerMetre();
-    if(!std::isfinite(scale) || scale<=1) return false;
-    const auto& body=*reinterpret_cast<const PHD_3DPOS*>(lara+off::item_pos);
-    for(int i=0;i<count;++i) {
-        auto* target=items+i*off::item_stride;const uint8_t* object=nullptr;
-        const auto* profile=ButtonObject(target,object);
-        if(!profile || (*reinterpret_cast<uint16_t*>(target+off::item_flags)&6)==6 ||
-            (*reinterpret_cast<uint16_t*>(target+44)&0x100)) continue;
-        const auto& pos=*reinterpret_cast<const PHD_3DPOS*>(target+off::item_pos);
-        if(std::abs(float(body.y_pos)-pos.y_pos)>768 ||
-            std::hypot(float(body.x_pos)-pos.x_pos,float(body.z_pos)-pos.z_pos)>1800) continue;
-        motiongun::Frame inverse{};firstperson::ButtonSurface face{};
-        if(!ButtonFrame(target,object,*profile,inverse,face)) continue;
-        const auto p=motiongun::Transform(inverse,hand);
-        const float dx=p.x-std::clamp(p.x,face.left,face.right);
-        const float dy=p.y-std::clamp(p.y,face.top,face.bottom),dz=p.z-face.z;
-        if(std::isfinite(dx+dy+dz) && dz<=scale*.04f &&
-            dx*dx+dy*dy+dz*dz<=scale*scale*.10f*.10f && ButtonSight(lara,hand)) return true;
-    }
-    return false;
+// A squeeze beside a button, found while polling input and carried out by the
+// next simulation step a moment later.
+struct ButtonSqueeze { int hand=-1,index=-1;uint64_t time=0; } g_buttonSqueeze;
+int TakeButtonSqueeze(int hand,uint64_t now) {
+    if(g_buttonSqueeze.hand!=hand) return -1;
+    const auto request=g_buttonSqueeze;g_buttonSqueeze={};
+    return now>=request.time && now-request.time<=250 ? request.index : -1;
 }
 void AdvancePhysicalButton(uint8_t* lara,void* collision,uint64_t now) {
     if(!PhysicalSwitchReady() || !lara || lara!=*Ptr<uint8_t*>(g_boundDll->laraItem) ||
@@ -146,22 +122,31 @@ void AdvancePhysicalButton(uint8_t* lara,void* collision,uint64_t now) {
         auto& h=g_buttonHands[hand];motiongun::Vec point{};
         if(!ButtonHandPoint(hand,point)) { h.valid=false;continue; }
         const auto previous=h;h.point=point;h.time=now;h.valid=true;
-        if(h.latched) {
+        const int squeezed=TakeButtonSqueeze(hand,now);
+        if(h.latched && squeezed<0) {
             if(motiongun::Transform(h.inverse,point).z<h.face.z-scale*.10f) h.latched=false;
             continue;
         }
-        if(!previous.valid || now<=previous.time || now-previous.time>250 || SwitchLength(Sub(point,previous.point))>scale*.4f) continue;
+        if(squeezed<0 && (!previous.valid || now<=previous.time || now-previous.time>250 || SwitchLength(Sub(point,previous.point))>scale*.4f)) continue;
+        // Neighbouring buttons can both lie under one hand: press the closer.
+        int best=-1;float nearest=1.e30f;motiongun::Frame pressedInverse{};firstperson::ButtonSurface pressed{};
         for(int i=0;i<count;++i) {
             auto* target=items+i*off::item_stride;const uint8_t* object=nullptr;const auto* profile=ButtonObject(target,object);
-            if(!profile || !ButtonReady(target)) continue;
+            if((squeezed>=0 && i!=squeezed) || !profile || !ButtonReady(target)) continue;
             const auto& pos=*reinterpret_cast<const PHD_3DPOS*>(target+off::item_pos);
             if(std::abs(float(body.y_pos)-pos.y_pos)>768 || std::hypot(float(body.x_pos)-pos.x_pos,float(body.z_pos)-pos.z_pos)>1800) continue;
             motiongun::Frame inverse{};firstperson::ButtonSurface face{};
-            if(!ButtonFrame(target,object,*profile,inverse,face) ||
-               !firstperson::ButtonTouch(face,motiongun::Transform(inverse,previous.point),motiongun::Transform(inverse,point),scale) ||
-               !ButtonSight(lara,point)) continue;
-            h.latched=true;h.inverse=inverse;h.face=face;
-            ActivatePhysicalButton(int16_t(i),target,lara,collision);g_buttonHands[1-hand].valid=false;return;
+            if(!ButtonFrame(target,object,*profile,inverse,face)) continue;
+            const auto local=motiongun::Transform(inverse,point);
+            if(squeezed<0 && (!firstperson::ButtonTouch(face,motiongun::Transform(inverse,previous.point),local,scale) ||
+               !ButtonSight(lara,point))) continue;
+            const float distance=std::hypot(local.x-(face.left+face.right)*.5f,local.y-(face.top+face.bottom)*.5f);
+            if(distance<nearest) { nearest=distance;best=i;pressedInverse=inverse;pressed=face; }
+        }
+        if(best>=0) {
+            h.latched=true;h.inverse=pressedInverse;h.face=pressed;
+            ActivatePhysicalButton(int16_t(best),items+best*off::item_stride,lara,collision,hand);
+            g_buttonHands[1-hand].valid=false;return;
         }
     }
 }

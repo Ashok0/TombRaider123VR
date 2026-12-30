@@ -1,0 +1,5 @@
+tracking_selftest.cpp
+Log.cpp
+Generating Code...
+tracking_selftest.obj : error LNK2019: unresolved external symbol "void __cdecl tr::FirstPersonRequestStandingCalibration(char const *)" (?FirstPersonRequestStandingCalibration@tr@@YAXPEBD@Z) referenced in function "public: void __cdecl tr::VRSystem::ApplyRuntimeRecenter(void)" (?ApplyRuntimeRecenter@VRSystem@tr@@QEAAXXZ)
+C:\dev\TombRaider123VR\build\either-hand\out\own-old-tracking_selftest\t.exe : fatal error LNK1120: 1 unresolved externals

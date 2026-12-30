@@ -37,6 +37,14 @@ void FirstPersonToggle();
 // Right Grip owns a nearby lever or button interaction (including RT priority);
 // otherwise retain Walk. Buttons still activate through hand contact.
 bool FirstPersonSwitchGrip(bool down,bool allowed);
+// Either hand's grip or trigger beside something interactive. eligible and the
+// result use 1<<hand for grips and 4<<hand for triggers; returned buttons belong
+// to the interaction until released and must not reach the game.
+unsigned FirstPersonInteract(const float grip[2],const float trigger[2],unsigned eligible);
+// True while such a press should act as native Action.
+bool FirstPersonInteractAction();
+// Lara is ducking or crawling in first person (TR3).
+bool FirstPersonCrouched();
 // Preserve world/body heading when the runtime resets its tracking origin.
 void FirstPersonTrackingOriginChanged(float yawCorrection);
 // Measure standing height/body size again once Lara stands still with the

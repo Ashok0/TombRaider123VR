@@ -129,7 +129,7 @@ struct HolsterRenderScope {
     HolsterRenderScope& operator=(const HolsterRenderScope&)=delete;
 };
 
-extern bool g_switchGripClaimed;
+bool PhysicalInteractionHolds(int hand);
 unsigned UpdatePhysicalHolsterGrips(bool left,bool right,bool leftValid,bool rightValid,
                                    bool allowed,uint64_t now) {
     const bool down[]={left,right},valid[]={leftValid,rightValid};
@@ -153,7 +153,7 @@ unsigned UpdatePhysicalHolsterGrips(bool left,bool right,bool leftValid,bool rig
     for(int hand=0;hand<2;++hand) {
         float rightMetres=0,downMetres=0,forwardMetres=0;
         vr::HmdMatrix34_t pose{};
-        const bool tracked=allowed && valid[hand] && !(hand==1 && g_switchGripClaimed) &&
+        const bool tracked=allowed && valid[hand] && !PhysicalInteractionHolds(hand) &&
             VR().ControllerPose(hand,pose) &&
             VR().FirstPersonControllerOffset(hand,rightMetres,downMetres,forwardMetres) &&
             std::isfinite(rightMetres+downMetres+forwardMetres) &&
