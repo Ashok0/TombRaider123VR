@@ -72,8 +72,9 @@ void OpenPage(Slot& s) {
     const auto values=vrmenu::ReadSettings();s.page.Open(values[0]!=0,values[1]!=0,values[2]!=0,values[3],values[4],values[5]!=0,values[6],values[7],values[8]);
 }
 bool PageInput(Slot& s,uint64_t input) {
+    s.page.index=Cfg().valveIndexControllers; // may fall back to Touch by itself
     if(s.page.Input(input)==vrmenu::Action::Change) {
-        auto original=vrmenu::ReadSettings(),values=original;
+        auto original=vrmenu::ReadSettings();original[0]=s.page.index ? 1.f : 0.f;auto values=original; // the mode actually running
         const int row=s.page.selected;
         values[row]=s.page.ChangedValue(input);
         std::wstring error;

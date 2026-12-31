@@ -56,8 +56,9 @@ bool SaveSettings(const Values& values,const Values& original,std::wstring& erro
     if(ok) ok=ReplaceFileW(g_iniPath.c_str(),temp.c_str(),backup.c_str(),0,nullptr,nullptr)!=FALSE;
     if(!ok) { DeleteFileW(temp.c_str());error=L"Save failed. Your existing INI was kept.";return false; }
     WritePrivateProfileStringW(nullptr,nullptr,nullptr,g_iniPath.c_str());
-    // Rendering reads this on every submit. Apply only after a successful save;
-    // controller bindings still require a restart, so leave that config alone.
+    // Apply only after a successful save. VRSystem reopens the OpenVR session on
+    // its next frame when the controller type changes; colors apply per submit.
+    if(values[0]!=original[0]) g_cfg.valveIndexControllers=values[0]!=0;
     if(values[1]!=original[1]) g_cfg.vrBrighterColors=values[1]!=0;
     if(values[2]!=original[2]) g_cfg.hybridModernTankControls=values[2]!=0;
     if(values[3]!=original[3]) g_cfg.firstPersonBodyForwardCm=values[3];
@@ -68,7 +69,7 @@ bool SaveSettings(const Values& values,const Values& original,std::wstring& erro
     if(values[6]!=original[6]) g_cfg.parallaxStrength=values[6];
     if(values[7]!=original[7]) g_cfg.parallaxOutline=values[7];
     if(values[8]!=original[8]) g_cfg.parallaxDebug=values[8];
-    Log("VR Options saved; colors, hybrid controls, body position, arm length, hand HUD and parallax apply immediately; controller type requires restart");
+    Log("VR Options saved; all settings apply immediately");
     return true;
 }
 }

@@ -34,6 +34,8 @@ void VRSystem::PollControllerProbe() {
         m_probeReadStart=m_indexInput.Diagnostic().reads;
         m_indexInput.Capture(true);
         Log("input-probe: BEGIN F7 capture (20 seconds). Move both sticks, press A/B and stick clicks, pull triggers and squeeze grips. F7 stops early.");
+        Log("input-probe: For the clearest log press ONE control at a time, about a second apart: left stick, stick click, trigger, bumper, grip, each face or d-pad button; then the right hand.");
+        if(!m_autoTrace) m_trace.Begin(GetTickCount64(),400);
         GamepadControllerProbe(true,false);
         LogControllerProbe(true);
     } else {
@@ -47,7 +49,7 @@ void VRSystem::PollControllerProbe() {
                     d.peak[hand][0],d.peak[hand][1],d.peak[hand][2],d.peak[hand][3]);
             Log("input-probe: masks: bit 0=stick 1=trigger 2=grip 3=A 4=B 5=stick-click. Legacy raw states may be unavailable in action mode.");
             if(!Cfg().valveIndexControllers)
-                Log("input-probe: HINT Index mode is OFF in the running process. Select Index in VR Options, then fully exit and restart the game.");
+                Log("input-probe: HINT Index mode is OFF in the running process. Select Valve Index in VR Options.");
             else if(!m_input || !m_indexInput.Ready())
                 Log("input-probe: HINT Index input initialization failed. Check interface/stage/error and both binding files above.");
             else if(d.reads==m_probeReadStart)
@@ -55,6 +57,7 @@ void VRSystem::PollControllerProbe() {
             else if(!d.activeSeen[0] && !d.activeSeen[1])
                 Log("input-probe: HINT no active actions observed. Check SteamVR input availability, controller roles/type, bound sources and current application binding.");
             m_indexInput.Capture(false);
+            if(!m_autoTrace) m_trace.Summary();
             Log("input-probe: END. Send this complete TombRaiderVR.log before launching the game again (startup replaces the log).");
         }
     }
@@ -85,10 +88,11 @@ void VRSystem::LogControllerProbe(bool details) {
             if(parent!=std::string::npos) {
                 const auto ini=manifest.substr(0,parent+1)+"TombRaiderVR.ini";
                 const auto wide=ProbeWide(ini);
-                LogF("input-probe: ini=%s saved-Index=%d running-Index=%d (a difference requires restart)",
+                LogF("input-probe: ini=%s saved-Index=%d running-Index=%d (these should match)",
                     ini.c_str(),GetPrivateProfileIntW(L"VR",L"ValveIndexControllers",0,wide.c_str()),Cfg().valveIndexControllers);
             }
         }
+        if(m_openXr) xrb::LogInput();
         if(m_system) for(vr::TrackedDeviceIndex_t device=0;device<vr::k_unMaxTrackedDeviceCount;++device) {
             if(!m_system->IsTrackedDeviceConnected(device)) continue;
             LogF("input-probe: connected-device=%u class=%d role=%d",device,
@@ -97,6 +101,10 @@ void VRSystem::LogControllerProbe(bool details) {
             if(m_system->GetTrackedDeviceClass(device)==vr::TrackedDeviceClass_Controller) {
                 ProbeProperty(*m_system,device,vr::Prop_ControllerType_String,"controller-type");
                 ProbeProperty(*m_system,device,vr::Prop_InputProfilePath_String,"input-profile");
+                ProbeProperty(*m_system,device,vr::Prop_RenderModelName_String,"render-model");
+                ProbeProperty(*m_system,device,vr::Prop_RegisteredDeviceType_String,"registered-type");
+                ProbeProperty(*m_system,device,vr::Prop_ManufacturerName_String,"manufacturer");
+                ProbeProperty(*m_system,device,vr::Prop_DriverVersion_String,"driver");
             }
         }
     }

@@ -11,6 +11,8 @@
 #include "GunHaptics.h"
 #include "IndexInput.h"
 #include "ControllerProbe.h"
+#include "XrBackend.h"
+#include "ControllerTrace.h"
 #include "GL.h"        // GLuint, and windows.h for HMODULE
 #include <openvr.h>
 
@@ -23,7 +25,8 @@ public:
     bool Init();
     void Shutdown();
 
-    bool active() const { return m_system != nullptr; }
+    // Either runtime: OpenVR (m_system) or OpenXR (VRRuntime=OpenXR).
+    bool active() const { return m_system != nullptr || m_openXr; }
 
     // Recommended per-eye target size, already multiplied by SuperSample and
     // overridden by the ini if it set explicit values.
@@ -157,6 +160,24 @@ private:
     void RefreshHeadTranslation();
     GunHaptics m_gunHaptics;
     vr::IVRSystem*     m_system     = nullptr;
+    bool m_openXr=false,m_openXrUnavailable=false;
+    mutable bool m_openXrGripped[2]{};
+    bool InitOpenXr();
+    // Controller type of the open OpenVR session, and a live change of it.
+    bool m_indexRunning=false;
+    mutable bool m_indexSeen=false,m_inputHeld=false;
+    mutable uint64_t m_inputQuietSince=0;
+    uint64_t m_inputHeldUntil=0,m_indexTrialUntil=0;
+    void SwitchControllers();
+    // Diagnostics: who is holding what, and what arrives from it.
+    mutable ControllerTrace m_trace;
+    char m_controllerIdentity[2][384]{};
+    uint64_t m_identityChecked=0;
+    bool m_autoTrace=false;
+    void WatchControllers();
+    void ReadControllerState(HandState out[2]) const;
+    void ApplyOpenXrEyes(const xrb::Frame& frame);
+    void ReadOpenXrHands(HandState out[2]) const;
     vr::IVRCompositor* m_compositor = nullptr;
     vr::IVRInput* m_input = nullptr;
     mutable IndexInput m_indexInput;

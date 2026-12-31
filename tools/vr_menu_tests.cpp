@@ -80,7 +80,9 @@ int main() {
     check(!tr::Cfg().vrBrighterColors && ReadSettings()[1]==0,"old INIs without a color key retain the original dark look");
     auto original=ReadSettings(),next=original;std::wstring error;next[0]=1;
     check(SaveSettings(next,original,error),"Index selection saves");
-    check(ReadSettings()[0]==1,"Index selection persists");
+    check(ReadSettings()[0]==1 && tr::Cfg().valveIndexControllers,"Index selection persists and applies without a restart");
+    tr::SetIndexControllers(false);check(ReadSettings()[0]==0 && !tr::Cfg().valveIndexControllers,"automatic return to Touch is saved");
+    tr::SetIndexControllers(true);check(ReadSettings()[0]==1 && tr::Cfg().valveIndexControllers,"and can be chosen again");
     check(GetFileAttributesW((ini+L".vr-options.bak").c_str())!=INVALID_FILE_ATTRIBUTES,"previous INI backed up");
     std::ifstream f("vr-menu-test.ini");std::string contents((std::istreambuf_iterator<char>(f)),{});f.close();
     for(const auto* value:{"keep comment","ValveIndexGripPress=0.63","ValveIndexGripRelease=0.31","DpadShift=0","FirstPersonTurnDegreesPerSecond=123","FirstPersonMotionGunPitchDegrees=-17","Custom=77"})

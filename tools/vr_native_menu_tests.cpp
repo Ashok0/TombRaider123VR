@@ -11,7 +11,7 @@
 #include <cstdlib>
 namespace tr {
 alignas(8) int32_t testApp[2048]{};
-Config testConfig;
+Config testConfig=[]{ Config c;c.valveIndexControllers=false;return c; }(); // matches `saved` below
 uint64_t Base() { return reinterpret_cast<uint64_t>(testApp); }
 int AppFlag(uint32_t offset) { return *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(testApp)+offset); }
 const Layout& L() { static Layout layout{};return layout; }
@@ -20,7 +20,7 @@ VRSystem& VR() { static VRSystem runtime;return runtime; }
 namespace vrmenu {
 bool saveOK=true;Values saved{};
 Values ReadSettings() { return saved; }
-bool SaveSettings(const Values& v,const Values&,std::wstring&) { if(saveOK) saved=v;return saveOK; }
+bool SaveSettings(const Values& v,const Values&,std::wstring&) { if(saveOK) { saved=v;testConfig.valveIndexControllers=v[0]!=0; }return saveOK; }
 }
 }
 namespace {

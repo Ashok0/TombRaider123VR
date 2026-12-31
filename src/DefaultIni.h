@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 47445 bytes, 973 lines.
+// Source: TombRaiderVR.ini, 48497 bytes, 992 lines.
 #pragma once
 
 namespace tr {
@@ -109,6 +109,19 @@ ParallaxMaps=1
 ; Sounds pan with your head: left/right and distance come from where the
 ; headset is and which way it faces, not the game camera. 0 = native panning.
 HeadRelativeAudio=1
+
+; VRRuntime = OpenVR | OpenXR. Restart the game after changing it.
+; OpenVR runs through SteamVR. OpenXR talks directly to the headset's own runtime
+; (Virtual Desktop, Meta Link, SteamVR...), whichever Windows has set as active.
+; It needs openxr_loader.dll beside TombRaiderVR.dll, and falls back to OpenVR
+; if the active runtime cannot run OpenGL games.
+VRRuntime=OpenVR
+; Render scale for OpenXR only. SuperSample below applies to OpenVR only: the two
+; recommend different base sizes, so one number cannot suit both.
+OpenXRSuperSample=1.0
+; Degrees to tilt both hands under OpenXR if guns point a little high (negative
+; lowers them) or low (positive raises them). 0 matches SteamVR's Touch layout.
+OpenXRHandPitch=0
 
 ; Mode = mono | stereo
 ;
@@ -315,7 +328,8 @@ VRBrighterColors=0
 ;   0 = uViewMatrix translation column. BROKEN: 38 of the engine's 125 vertex
 ;       shaders transform position as dot(uViewMatrix[i].xyz, p.xyz) -- rotation
 ;       ONLY, never reading the translation column. Invisible to them, so: no
-;       parallax, no depth, everything at infinity (reads oversized), and dead
+)INI"
+           R"INI(;       parallax, no depth, everything at infinity (reads oversized), and dead
 ;       IpdScale / WorldUnitsPerMetre keys.
 ;   1 = uModelMatrix translation column. ALSO BROKEN: skinned geometry goes
 ;       through uJoints[72*3], not uModelMatrix, so characters do not move with
@@ -325,8 +339,7 @@ VRBrighterColors=0
 ;       units, so any head rotation makes the first term thousands of units.
 ;   3 = uProjMatrix composed with the WHOLE eye transform, view matrix left
 ;       untouched. THE FIX. Untouched, both shader families agree on the
-)INI"
-           R"INI(;       view-space position; E is metres-scale so head rotation cannot blow up.
+;       view-space position; E is metres-scale so head rotation cannot blow up.
 EyeOffsetMode=3
 
 ; Draw the HD sky at optical infinity. 1 = on and the default.
@@ -615,7 +628,8 @@ AmmoHudWidthMetres=0.050
 ;   * It is converted ANGLE to ANGLE by dividing through the engine's own
 ;     m00/m11, not copied as a raw NDC value. The frustums differ: measured on
 ;     TR4-6, engine tanX 1.119 vs eye 1.108, but engine tanY 0.629 vs eye 1.197.
-;     Copying the NDC threw the vertical placement 1.9x too far, out into the
+)INI"
+           R"INI(;     Copying the NDC threw the vertical placement 1.9x too far, out into the
 ;     lens distortion. That was the fishbowl.
 ;
 ; 0 = do not re-apply it, for A/B.
@@ -631,8 +645,7 @@ ProjOffsetScale=1.0
 ; vid_setOrtho3D copies mProj[0] -- the ORTHO matrix -- into mProj[1] and
 ; repoints vid_state.proj at it, so by pointer alone (which is all the world/2D
 ; test has) such a pass looks world-space. Handing it a perspective frustum
-)INI"
-           R"INI(; would divide an ortho layout by a depth it was never built for.
+; would divide an ortho layout by a depth it was never built for.
 ;
 ; Unlike PreserveProjOffset above, this one IS expected to fire here:
 ; vid_setOrtho3D is a real 78-byte function in tomb123.exe (RVA 0x0000A590) and
@@ -743,7 +756,13 @@ GamepadEnabled=1
 ; in TR1-5. First-person movement/crawling and TR6 native controls are unchanged.
 HybridModernTankControls=0
 
-; Set to 1 for Valve Index controllers, then restart the game. Uses explicit
+; 1 = log every controller press and release for the whole session, plus which
+; controllers were found. For reporting input problems, for example with Steam
+; Frame controllers: play a minute, quit, and send TombRaiderVR.log. F7 records
+; the same for 20 seconds without this setting.
+ControllerDiagnostics=0
+
+; 1 = Valve Index controllers, also in Options > VR Options. Uses explicit
 ; SteamVR Input bindings to separate A/B, thumbstick clicks and grip squeeze.
 ; Keep the TombRaiderVRBindings folder beside TombRaiderVR.dll.
 ; 0 retains the existing Touch-style legacy input for other controllers.
@@ -922,7 +941,8 @@ DynamicBonesGravity=5400.0
 DynamicBonesDriveScale=1.0
 DynamicBonesDriveDeadzone=4000.0
 DynamicBonesDriveMode=1
-DynamicBonesAirGravity=1.0
+)INI"
+           R"INI(DynamicBonesAirGravity=1.0
 DynamicBonesLandImpulse=0.2
 DynamicBonesDriveSmoothing=0.25
 DynamicBonesDriveMax=20000.0
@@ -952,8 +972,7 @@ DynamicBonesLogJoints=0
 FirstPersonRoomscaleDriftMetres=0.004
 
 ; Legacy values retained from that profile for compatibility/history.
-)INI"
-           R"INI(; These keys are not read by the current TR1-3 VR implementation.
+; These keys are not read by the current TR1-3 VR implementation.
 FirstPersonBodyDeadzoneMovingDegrees=0
 FirstPersonBodyTurnMovingScale=3
 FirstPersonHeadSmoothing=0.06

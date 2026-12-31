@@ -79,7 +79,7 @@
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <AdditionalIncludeDirectories>$(SolutionDir)src;$(SolutionDir)third_party\openvr\headers;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)src;$(SolutionDir)third_party\openvr\headers;$(SolutionDir)third_party\openxr\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <!-- We patch running code and cast between function pointer types on
            purpose; C4100 fires on the deliberately-unused Submit() parameters,
@@ -151,6 +151,7 @@
     <ClCompile Include="src\Sky.cpp" />
     <ClCompile Include="src\StereoRenderer.cpp" />
     <ClCompile Include="src\VRSystem.cpp" />
+    <ClCompile Include="src\XrBackend.cpp" />
     <ClCompile Include="src\VideoPanel.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -246,6 +247,7 @@
   </ItemGroup>
   <Target Name="CopyIndexBindings" AfterTargets="Build">
     <Copy SourceFiles="@(IndexBinding)" DestinationFolder="$(OutDir)TombRaiderVRBindings" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\third_party\openxr\bin\openxr_loader.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
   <!--
     Copy the built DLL into the game folder so a build is a deploy.
@@ -255,6 +257,7 @@
   -->
   <Target Name="DeployToGameFolder" AfterTargets="Build" Condition="'$(DeployToGame)'=='true'">
     <Copy SourceFiles="@(IndexBinding)" DestinationFolder="$(GameDir)TombRaiderVRBindings" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\third_party\openxr\bin\openxr_loader.dll" DestinationFolder="$(GameDir)" SkipUnchangedFiles="true" ContinueOnError="true" />
     <Message Importance="high" Text="Deploying $(TargetFileName) to $(GameDir)" />
     <Copy SourceFiles="$(TargetPath)"
           DestinationFolder="$(GameDir)"

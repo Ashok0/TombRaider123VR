@@ -603,6 +603,11 @@ struct Config {
     bool  valveIndexControllers = false;
     float valveIndexGripPress = .55f;
     float valveIndexGripRelease = .35f;
+    // VRRuntime=OpenXR talks to the headset's own runtime instead of SteamVR.
+    bool openXr = false;
+    bool controllerDiagnostics = false; // log every press for the whole session
+    float openXrSuperSample = 1.f;      // separate: OpenXR recommends other sizes
+    float openXrHandPitchDegrees = 0.f; // fine adjustment of both hands
 
     // Right stick turns only. Its vertical axis is dropped, so the game camera
     // never pitches from the stick.
@@ -859,6 +864,7 @@ struct Config {
 };
 
 const Config& Cfg();
+void SetIndexControllers(bool index); // applies now and saves
 void LoadConfig(const wchar_t* iniPath);
 const motiongun::Calibration& LiveMotionGunCalibration();
 void AdjustMotionGunCalibration(int command);

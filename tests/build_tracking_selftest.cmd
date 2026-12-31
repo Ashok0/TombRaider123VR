@@ -28,7 +28,7 @@ set "ROOT=%~dp0.."
 if not exist "%ROOT%\build\test\tracking" mkdir "%ROOT%\build\test\tracking"
 pushd "%ROOT%\build\test\tracking"
 
-cl /nologo /std:c++17 /permissive- /EHsc /W4 /wd4702 /MT /O2 /Gy /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I "%ROOT%\src" /I "%ROOT%\third_party\openvr\headers" "%ROOT%\tests\tracking_selftest.cpp" "%ROOT%\src\Log.cpp" /Fe:tracking_selftest.exe /link /OPT:REF user32.lib
+cl /nologo /std:c++17 /permissive- /EHsc /W4 /wd4702 /MT /O2 /Gy /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I "%ROOT%\src" /I "%ROOT%\third_party\openvr\headers" /I "%ROOT%\third_party\openxr\include" "%ROOT%\tests\tracking_selftest.cpp" "%ROOT%\src\Log.cpp" "%ROOT%\src\XrBackend.cpp" /Fe:tracking_selftest.exe /link /OPT:REF user32.lib opengl32.lib
 if errorlevel 1 goto build_failed
 
 .\tracking_selftest.exe

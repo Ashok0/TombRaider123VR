@@ -85,8 +85,46 @@ Affine FromHmd(const vr::HmdMatrix34_t& m) {
 VRSystem& VR() { return g_vr; }
 
 #include "ControllerProbe.inl"
+#include "ControllerSwitch.inl"
+#include "ControllerWatch.inl"
+
+// Field of view and eye spacing, in GetProjectionRaw/GetEyeToHeadTransform form.
+void VRSystem::ApplyOpenXrEyes(const xrb::Frame& frame) {
+    if(!frame.eyesValid) return;
+    for(int e=0;e<2;++e) {
+        m_eyeFromHead[e]=InvertRigid(FromHmd(frame.eyeToHead[e]));
+        for(int i=0;i<4;++i) m_rawProj[e][i]=frame.tangents[e][i];
+    }
+}
+
+bool VRSystem::InitOpenXr() {
+    const auto& c=Cfg();
+    xrb::Settings settings{};
+    settings.superSample=c.openXrSuperSample;settings.eyeWidth=c.eyeWidth;settings.eyeHeight=c.eyeHeight;
+    settings.handPitchDegrees=c.openXrHandPitchDegrees;
+    xrb::Frame first{};
+    const auto result=xrb::Init(settings,first,m_eyeW,m_eyeH);
+    if(result==xrb::Start::Unavailable) {
+        m_openXrUnavailable=true;
+        Log("vr: OpenXR cannot run here; using OpenVR for this session");
+    }
+    if(result!=xrb::Start::Ready) return false;
+    ApplyOpenXrEyes(first);
+    for(int e=0;e<2;++e)
+        LogF("vr: eye %d raw tangents l=%.4f r=%.4f t=%.4f b=%.4f eyeToHead=(%+.4f, %+.4f, %+.4f) m",e,
+            m_rawProj[e][0],m_rawProj[e][1],m_rawProj[e][2],m_rawProj[e][3],
+            first.eyeToHead[e].m[0][3],first.eyeToHead[e].m[1][3],first.eyeToHead[e].m[2][3]);
+    m_openXr=true;
+    LogF("vr: ready on OpenXR, per-eye target %ux%u",m_eyeW,m_eyeH);
+    return true;
+}
 
 bool VRSystem::Init() {
+    // Mono bring-up samples tracking without a frame loop, which only OpenVR offers.
+    if(Cfg().openXr && !Cfg().monoTracking && !m_openXrUnavailable) {
+        if(InitOpenXr()) return true;
+        if(!m_openXrUnavailable) return false; // headset not ready yet: retried
+    }
     m_dll = LoadLibraryW(L"openvr_api.dll");
     if (!m_dll) {
         Log("vr: openvr_api.dll not found next to the exe or on PATH");
@@ -184,6 +222,7 @@ bool VRSystem::Init() {
     }
 
     // Register before the first PollNextEvent/UpdateActionState, as OpenVR requires.
+    m_indexRunning=Cfg().valveIndexControllers;
     if(Cfg().valveIndexControllers) {
         err=vr::VRInitError_None;
         m_input=static_cast<vr::IVRInput*>(g_getInterface(vr::IVRInput_Version,&err));
@@ -198,7 +237,7 @@ bool VRSystem::Init() {
             LogF("vr: Index init failed: interface=%s error=%d; stage=%s input-error=%s(%d); manifest=%s",
                 vr::IVRInput_Version,int(err),m_indexInput.Diagnostic().initStage,InputErrorName(result),int(result),path.c_str());
             m_input=nullptr;
-            LogF("vr: Index actions unavailable (error %d). Install TombRaiderVRBindings beside TombRaiderVR.dll, or set ValveIndexControllers=0 and restart. Legacy fallback disabled to avoid conflicting controls.",int(result));
+            LogF("vr: Index actions unavailable (error %d). Install TombRaiderVRBindings beside TombRaiderVR.dll, or choose Meta Touch in VR Options. Legacy fallback disabled to avoid conflicting controls.",int(result));
         }
     }
 
@@ -253,10 +292,13 @@ bool VRSystem::Init() {
 
 void VRSystem::Shutdown() {
     VRMenuShutdown();
+    m_trace.Summary();m_autoTrace=false;m_controllerIdentity[0][0]=m_controllerIdentity[1][0]=0;
     m_gunHaptics.Reset();
     m_input=nullptr;m_indexInput.Reset();m_indexReadError=vr::VRInputError_None;
     m_controllerProbe={};
     if (m_system && g_shutdownInternal) g_shutdownInternal();
+    if (m_openXr) xrb::Shutdown();
+    m_openXr=false;m_openXrGripped[0]=m_openXrGripped[1]=false;
     m_system     = nullptr;
     m_compositor = nullptr;
     m_poseValid = false;
@@ -278,12 +320,16 @@ void VRSystem::GetEyeSize(uint32_t& w, uint32_t& h) const {
 }
 
 void VRSystem::BeginFrame() {
+    WatchControllers();
     m_controllerPoseValid[0]=m_controllerPoseValid[1]=false;
-    if (!m_system) return;
+    if (!active()) return;
+    SwitchControllers();
+    if (!active()) return;
     vr::VREvent_t event{};
-    while(m_system->PollNextEvent(&event,sizeof(event))) HandleRuntimeEvent(event);
+    while(m_system && m_system->PollNextEvent(&event,sizeof(event))) HandleRuntimeEvent(event);
 
     m_gunHaptics.Update(GetTickCount64(),[&](int hand,unsigned short duration) {
+        if(m_openXr) { xrb::Haptic(hand,duration);return; }
         if(Cfg().valveIndexControllers) {
             if(m_input) m_indexInput.Haptic(*m_input,hand,duration);
             return;
@@ -296,7 +342,22 @@ void VRSystem::BeginFrame() {
 
     vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
 
-    if (Cfg().monoTracking) {
+    if (m_openXr) {
+        // Same poses, same slots: HMD, then left and right hand.
+        xrb::Frame frame{};
+        xrb::BeginFrame(false,frame);
+        m_compositorPaced=frame.paced;
+        ApplyOpenXrEyes(frame);
+        for(int i=0;i<3;++i) {
+            poses[i]={};
+            poses[i].bPoseIsValid=poses[i].bDeviceIsConnected=i ? frame.handValid[i-1] : frame.headValid;
+            poses[i].mDeviceToAbsoluteTracking=i ? frame.hand[i-1] : frame.head;
+        }
+        if(frame.recentered) {
+            event={};event.eventType=vr::VREvent_StandingZeroPoseReset;
+            HandleRuntimeEvent(event);
+        }
+    } else if (Cfg().monoTracking) {
         // Read tracking directly. WaitGetPoses would block on the compositor's
         // frame loop and expects a Submit to follow, neither of which applies
         // when we are only sampling the head pose.
@@ -403,7 +464,8 @@ void VRSystem::BeginFrame() {
         vr::TrackedControllerRole_LeftHand, vr::TrackedControllerRole_RightHand
     };
     for (int hand = 0; hand < 2; ++hand) {
-        const auto idx = m_system->GetTrackedDeviceIndexForControllerRole(roles[hand]);
+        const auto idx = m_openXr ? vr::TrackedDeviceIndex_t(hand+1)
+            : m_system->GetTrackedDeviceIndexForControllerRole(roles[hand]);
         m_controllerPoseValid[hand] = idx != vr::k_unTrackedDeviceIndexInvalid &&
             idx < vr::k_unMaxTrackedDeviceCount && poses[idx].bPoseIsValid &&
             poses[idx].bDeviceIsConnected;
@@ -633,7 +695,7 @@ float VRSystem::FirstPersonPostureDrop() const {
 }
 
 float VRSystem::HeadYawRadians() const {
-    if (!m_system) return 0.0f;
+    if (!active()) return 0.0f;
     if (!m_poseValid) return 0.0f;
     const float x=-m_headFromTracking.r[2][0],z=m_headFromTracking.r[2][2];
     const float horizontal=std::hypot(x,z);
@@ -691,7 +753,7 @@ float VRSystem::HeadVerticalOffset() const {
 }
 
 float VRSystem::HeadPitchRadians() const {
-    if (!m_system || !m_poseValid) return 0.0f;
+    if (!active() || !m_poseValid) return 0.0f;
     // Native weapon angles use positive pitch for looking up (world Y-down).
     return -std::asin(std::clamp(m_headFromTracking.r[2][1], -1.0f, 1.0f));
 }
@@ -814,16 +876,17 @@ float VRSystem::HudNdcShiftX(Eye eye, float depthMetres) const {
 }
 
 void VRSystem::LedgeCatchHaptic() {
-    if (m_system) m_gunHaptics.LedgeCatch(GetTickCount64());
+    if (active()) m_gunHaptics.LedgeCatch(GetTickCount64());
 }
 
 void VRSystem::GunShotHaptic(int hand) {
-    if (m_system) m_gunHaptics.Shot(hand,GetTickCount64());
+    if (active()) m_gunHaptics.Shot(hand,GetTickCount64());
 }
 
-void VRSystem::ReadControllers(HandState out[2]) const {
+void VRSystem::ReadControllerState(HandState out[2]) const {
     out[0] = HandState();
     out[1] = HandState();
+    if(m_openXr) { ReadOpenXrHands(out);return; }
     if (!m_system) return;
     if(Cfg().valveIndexControllers) {
         if(m_input) {
@@ -878,14 +941,34 @@ void VRSystem::ReadControllers(HandState out[2]) const {
 
 void VRSystem::HolsterHoverHaptic(int hand,bool inside) {
     if(hand<0 || hand>1) return;
-    m_gunHaptics.Hover(hand,inside && m_system,GetTickCount64());
+    m_gunHaptics.Hover(hand,inside && active(),GetTickCount64());
 }
 
 void VRSystem::PumpReminderHaptic(int hand) {
-    if(m_system) m_gunHaptics.Remind(hand,GetTickCount64());
+    if (active()) m_gunHaptics.Remind(hand,GetTickCount64());
 }
 
-void VRSystem::Submit(GLuint tex, uint32_t, uint32_t) {
+void VRSystem::ReadOpenXrHands(HandState out[2]) const {
+    xrb::Hand hands[2]{};
+    xrb::ReadHands(hands);
+    for(int i=0;i<2;++i) {
+        auto& o=out[i];const auto& h=hands[i];
+        o.valid=h.valid;o.stickX=h.stickX;o.stickY=h.stickY;o.trigger=h.trigger;o.grip=h.grip;
+        o.btnLower=h.lower;o.btnUpper=h.upper;o.stickClick=h.stickClick;
+        if(h.index) { // force sensor: same press/release gap as the SteamVR actions
+            if(h.grip>=Cfg().valveIndexGripPress) m_openXrGripped[i]=true;
+            else if(h.grip<=std::min(Cfg().valveIndexGripRelease,Cfg().valveIndexGripPress-.01f)) m_openXrGripped[i]=false;
+            o.grip=m_openXrGripped[i] ? 1.f : 0.f;
+        }
+        const auto bit=[&](bool on,vr::EVRButtonId id) { if(on) o.rawPressed|=vr::ButtonMaskFromId(id); };
+        bit(o.btnLower,vr::k_EButton_A);bit(o.btnUpper,vr::k_EButton_ApplicationMenu);
+        bit(o.stickClick,vr::k_EButton_SteamVR_Touchpad);bit(o.grip>.5f,vr::k_EButton_Grip);
+        bit(o.trigger>.5f,vr::k_EButton_SteamVR_Trigger);
+    }
+}
+
+void VRSystem::Submit(GLuint tex, uint32_t width, uint32_t height) {
+    if (m_openXr) { xrb::Submit(tex,width,height,Cfg().flipSubmitV);return; }
     if (!m_compositor || !tex) return;
 
     vr::Texture_t t{};

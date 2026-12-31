@@ -324,6 +324,7 @@ Copy three files into the game folder
 | `winmm.dll` | the proxy that loads the mod |
 | `TombRaiderVR.dll` | the mod |
 | `openvr_api.dll` | OpenVR runtime, x64 — SteamVR ships one at `steamapps\common\SteamVR\bin\win64\` |
+| `openxr_loader.dll` | only for `VRRuntime=OpenXR`; in `third_party\openxr\bin\` |
 
 For Index mode, also copy the `TombRaiderVRBindings` folder beside those DLLs.
 
@@ -884,7 +885,7 @@ snapshots below. The game starts in third person; **Y + LT** toggles first perso
 | Crouch and standing responsiveness | TR3 keeps headset-relative crawl steering and tracked hands through queued crouch transitions. A leftover DUCK queue after standing no longer delays ordinary gait changes. TR1/2 keep their own state rules. |
 | Climbing and body recovery | Ledge and TR3 monkey-bar arms preserve native grip contacts with stable elbows. Mount draws show only hands with opaque black wrist caps. Arms return on the first standing or ground-movement frame, without waiting for recovery timers. The mount-to-standing camera blend defaults to 160 ms; original torso, arm and wrist recovery timing is retained. |
 | Native VR Options | **Options > VR Options** is inside the existing title-ring Options page, not a new ring object or popup. Controller Type, Color Scheme and Hybrid Modern/Tank Controls display their selected values. Dark is the default; Brighter applies immediately. |
-| Valve Index | Optional SteamVR action bindings separate face buttons from grip squeeze. `ValveIndexControllers=0` remains the default; choosing Index requires restarting and the shipped bindings folder. |
+| Valve Index | Optional SteamVR action bindings separate face buttons from grip squeeze. `ValveIndexControllers=0` remains the default; choosing Index in VR Options applies immediately and requires the shipped bindings folder. |
 | Physical switches | Ordinary TR1–3 wall levers support direct grabs with either hand's grip or trigger, without an Action icon, calibrated palm attachment and retained partial travel. TR2/3 add touch push buttons, small wall levers and rotating airlock wheels. See coverage below. |
 | Physical flare throwing | In TR2/3 Remastered first person, swing the left controller to throw a lit flare. No release button is required; left grip retains crouch. TR1 has no flares. |
 | Other parity fixes | Full-body IK, holsters and feedback, pistol/flare tracking, spatial inventory, controller polling, water-exit handling, ordinary-landing stabilization, costume cuffs and controller-arm shadows remain included. See the dated port notes for their individual scopes. |
@@ -1103,7 +1104,7 @@ original items; no extra ring object is added. This uses the game's native menu,
 Use Up/Down to select a row, Left/Right or Select to change it, and Back to return.
 All four rows display their current selected value on the native page.
 
-- **Controller Type:** Meta Touch or Valve Index. Changes apply after restarting.
+- **Controller Type:** Meta Touch or Valve Index. Applies immediately; the view may blink.
 - **Color Scheme:** Dark (default) or Brighter. Changes apply immediately in the headset.
   Dark retains the original VR presentation. Brighter restores the native sRGB eye and scratch render targets from the
   October 26 color correction. This lets remastered rendering apply its normal
@@ -1138,6 +1139,25 @@ installed INI. Existing INIs without a color setting keep Dark; new INIs include
 up as `TombRaiderVR.ini.vr-options.bak`. Index mode uses the existing
 `TombRaiderVRBindings` files beside the DLL.
 
+
+#### OpenXR runtime (`VRRuntime=OpenXR`)
+
+OpenVR through SteamVR stays the default. `VRRuntime=OpenXR` in
+`TombRaiderVR.ini` (restart required) talks to the active OpenXR runtime
+instead, so SteamVR need not run at all with Virtual Desktop or Meta Link. It
+needs `openxr_loader.dll` beside `TombRaiderVR.dll`; the build copies it.
+
+- `src/XrBackend.cpp` holds everything OpenXR and is identical in the TR1-3 and
+  TR4-6 mods. It hands `VRSystem` poses, projection tangents and input in
+  OpenVR's conventions, so no gameplay, camera or arm code knows the difference.
+- Hand poses are converted from OpenXR's grip to the raw device origin using
+  SteamVR's own controller models. `OpenXRHandPitch` is a fine adjustment.
+- `OpenXRSuperSample` replaces `SuperSample`, because the runtimes recommend
+  different base sizes. The result is clamped to the runtime's maximum.
+- Without a loader, a runtime or OpenGL support the mod uses OpenVR. A headset
+  that is merely not connected yet is retried. Mono mode always uses OpenVR.
+- `tests\build_openxr_backend_tests.cmd` runs the backend and `VRSystem`
+  against a strict mock runtime with a real OpenGL context; no headset needed.
 
 ### AI Usage
 
@@ -1222,7 +1242,11 @@ data. Confirmed in the headset.
 
 #### Valve Index controllers
 
-Set these keys under `[VR]` in the installed `TombRaiderVR.ini`, then restart:
+Choose **Options > VR Options > Controller Type > Valve Index**. It applies
+immediately and is saved. The mod reopens its SteamVR session to register the
+bindings, so the view may blink. If no controller answers within ten seconds it
+returns to Meta Touch. OpenXR recognises Index controllers by itself and ignores
+this setting. The saved keys, with the adjustable grip thresholds, are:
 
 ```ini
 ValveIndexControllers=1
@@ -1270,9 +1294,29 @@ suite, and `tests/validate_index_bindings.py`. The latter also accepts
 Index driver profile and force-sensor example. Physical Index hardware testing
 is still required. Action setup follows [Valve's SteamVR Input documentation](https://github.com/ValveSoftware/openvr/wiki/SteamVR-Input).
 
+#### Steam Frame controllers
+
+Not yet tested on hardware. Leave **Controller Type** on **Meta Touch**: SteamVR
+presents Frame controllers to the game as Touch controllers. With
+`VRRuntime=OpenXR` the mod binds them natively when the runtime offers
+`XR_VALVE_frame_controller_interaction`. Both use Valve's own grouping:
+
+| Steam Frame | Acts as |
+| --- | --- |
+| Left d-pad down / right A | Lower face button (Touch X / A) |
+| Left d-pad left, up, right / right B, X, Y | Upper face button (Touch Y / B) |
+| Trigger or bumper | Trigger |
+| Grip, sticks, stick clicks | The same controls |
+
+If something does not respond, set `ControllerDiagnostics=1` under `[VR]` (no
+keyboard needed while playing) or press F7 for a 20-second capture. Press one
+control at a time, quit, and send the complete `TombRaiderVR.log`. It names the
+runtime, headset and controllers, lists every press the game received as
+`input-trace:` lines, and ends with the controls it **never** received.
+
 #### Controller troubleshooting with F7
 
-After selecting **Valve Index** in VR Options, fully exit and restart the game.
+Select **Valve Index** in VR Options first; it applies immediately.
 Install the `TombRaiderVRBindings` folder beside `TombRaiderVR.dll`, including both
 `actions.json` and `bindings_index.json`. Selecting Index alone does not prove
 SteamVR has activated a controller binding. If a custom binding is selected,

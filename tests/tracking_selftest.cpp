@@ -24,6 +24,7 @@ inline Config LegacyFitConfig() { Config c; c.firstPersonBodyForwardCm=0; c.firs
 Config testConfig=LegacyFitConfig();
 bool testFirstPerson=false;
 const Config& Cfg() { return testConfig; }
+void SetIndexControllers(bool) {}
 bool FirstPersonActive() { return testFirstPerson; }
 float testOriginYaw=0;
 int testOriginChanges=0;
@@ -31,6 +32,7 @@ void FirstPersonTrackingOriginChanged(float yaw) {
     testOriginYaw=yaw;++testOriginChanges;VR().RecenterHead();
 }
 bool CameraHeadroom(float&) { return false; }
+void FirstPersonRequestStandingCalibration(const char*) {}
 float LiveWorldUnitsPerMetre() { return 423; }
 float LiveIpdScale() { return 1; }
 }

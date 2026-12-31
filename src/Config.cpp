@@ -416,6 +416,15 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.valveIndexControllers = GetBool(L"ValveIndexControllers",g_cfg.valveIndexControllers,ini);
     g_cfg.valveIndexGripPress = GetFloat(L"ValveIndexGripPress",g_cfg.valveIndexGripPress,ini);
     g_cfg.valveIndexGripRelease = GetFloat(L"ValveIndexGripRelease",g_cfg.valveIndexGripRelease,ini);
+    {
+        wchar_t runtime[32]={};
+        GetPrivateProfileStringW(L"VR",L"VRRuntime",L"OpenVR",runtime,32,ini);
+        g_cfg.controllerDiagnostics=GetBool(L"ControllerDiagnostics",g_cfg.controllerDiagnostics,ini);
+        g_cfg.openXr=_wcsicmp(runtime,L"OpenXR")==0;
+        g_cfg.openXrSuperSample=GetFloat(L"OpenXRSuperSample",g_cfg.openXrSuperSample,ini);
+        g_cfg.openXrHandPitchDegrees=GetFloat(L"OpenXRHandPitch",g_cfg.openXrHandPitchDegrees,ini);
+        LogF("config: VR runtime=%s",g_cfg.openXr ? "OpenXR" : "OpenVR (SteamVR)");
+    }
     g_cfg.decoupledPitch      = GetBool (L"DecoupledPitch",     g_cfg.decoupledPitch,     ini);
     g_cfg.decoupledPitchChord = GetBool (L"DecoupledPitchChord", g_cfg.decoupledPitchChord, ini);
     g_cfg.decoupledPitchWaterOff = GetBool (L"DecoupledPitchWaterOff", g_cfg.decoupledPitchWaterOff, ini);
@@ -574,5 +583,11 @@ void LoadConfig(const wchar_t* ini) {
 }
 
 #include "VRMenuSettings.inl"
+void SetIndexControllers(bool index) {
+    const auto original=vrmenu::ReadSettings();auto values=original;values[0]=index ? 1.f : 0.f;
+    std::wstring error;
+    if(!vrmenu::SaveSettings(values,original,error)) Log("config: could not save the controller type");
+    g_cfg.valveIndexControllers=index;
+}
 
 } // namespace tr

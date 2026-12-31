@@ -70,7 +70,7 @@ struct ControllerPage {
         if(selected==5) return tr6 ? "TR1-3 only" : "Health on left wrist, ammo on right hand";
         if(selected==4) return tr6 ? "TR4/5 first-person arms only" : "Left/Right: 1%   Select: 100%";
         if(selected==3) return tr6 ? "TR4/5 first-person body only" : "Left/Right: 1 cm   Select: default";
-        return selected==0 ? "Controller changes require a restart" : selected==1 ? "Colors apply immediately" :
+        return selected==0 ? "Applies immediately; the view may blink" : selected==1 ? "Colors apply immediately" :
             tr6 ? "TR4/5 only; TR6 uses native controls" : "Third person only; applies immediately";
     }
 };
