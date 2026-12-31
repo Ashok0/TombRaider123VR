@@ -68,5 +68,31 @@ int main() {
             Check(!std::memcmp(saved.data(),item,sizeof(item)),"TR1/2 state 71 never receives TR3 crouch semantics");
         }
     }
+    // Ledge-to-crawlspace leaves required DUCK on Lara for good in TR3. Jumps and
+    // landings must work as if it were clear; interactions (19) still refuse them.
+    const struct {Vec stick;uint32_t step;int state,clip,air,airState;} leaps[]={
+        {{0,-1},Back,16,40,75,25},{{-1,0},StepLeft,22,65,79,27},{{1,0},StepRight,21,67,81,26},{{0,0},0,2,103,28,28}};
+    for(int game:{1,2,3}) for(int queued:{0,71,19}) for(int status:{0,4}) for(const auto& l:leaps) {
+        const bool allowed=!queued || (game==3 && queued==71);
+        PortSetup(game,2,l.stick);
+        *Ptr<int16_t>(dll.lara+2)=int16_t(status);*Ptr<int16_t>(dll.lara+4)=1;
+        Field<int16_t>(18)=Field<int16_t>(20)=int16_t(l.state);Field<int16_t>(24)=int16_t(l.clip);
+        Field<int16_t>(26)=animationTable[l.clip].first;Field<int16_t>(22)=int16_t(queued);
+        g_heightCrouch={};g_jumpLanding.Reset();g_groundJump.Reset();
+        g_groundJump.Bind(item,AppFlag(drva::app_off::level));
+        g_groundJump.Observe(true,GroundJumpReady(item),TurnTime());
+        Check(GroundJumpReady(item)==allowed,"left-over ledge duck does not make Lara look busy");
+        float x=l.stick.x,z=l.stick.z,turn=0;FirstPersonInput(x,z,turn,false,true);
+        *Ptr<uint32_t>(dll.input)=l.step | MovementAction(l.stick,true) | 0x10u;
+        Detour_LaraAboveWater(item,nullptr);
+        Check((Field<int16_t>(24)==l.air)==allowed,"side, back and up jumps take off on the first tick");
+        Check(Field<int16_t>(22)==queued,"jumping leaves the native queue untouched");
+        Field<int16_t>(18)=int16_t(l.airState);Field<int16_t>(20)=2;Field<int16_t>(24)=int16_t(l.air);
+        Field<uint16_t>(off::item_flags)&=~8u;
+        FinishFirstPersonLanding(item,true);
+        Check((Field<int16_t>(24)==103 && Field<int16_t>(18)==2)==allowed,"soft landings are shortened");
+    }
+    PortSetup(3,2,{});Field<int16_t>(22)=Field<int16_t>(20)=71;
+    Check(!GroundJumpReady(item),"an actual crouch request still refuses the jump");
     std::printf("PASS: %d focused ground-queue checks (TR3 fix, TR1/2 guards)\n",checks);
 }

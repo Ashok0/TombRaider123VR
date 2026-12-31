@@ -4,7 +4,7 @@ bool FinishFirstPersonLanding(uint8_t* item,bool landedThisTick=false) {
        !GroundBodyAvailable(item) || !g_boundDll->anims ||
        (BoundGame()<1 || BoundGame()>3) ||
        (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8) ||
-       *reinterpret_cast<const int16_t*>(item+22)!=0) return false;
+       RequiredStatePending(item)) return false;
     auto& state=*reinterpret_cast<int16_t*>(item+off::item_anim_state);
     auto& goal=*reinterpret_cast<int16_t*>(item+off::item_goal_state);
     auto& clip=*reinterpret_cast<int16_t*>(item+off::item_anim_number);
@@ -43,7 +43,7 @@ void SkipFirstPersonJumpPreparation(uint8_t* item) {
        !g_boundDll->anims || !g_nativeJumpCompression ||
        (BoundGame()<1 || BoundGame()>3) ||
        (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8) ||
-       *reinterpret_cast<const int16_t*>(item+22)!=0) return;
+       RequiredStatePending(item)) return;
     const auto* anims=*Ptr<const uint8_t*>(g_boundDll->anims);
     if(!anims) return;
     auto& state=*reinterpret_cast<int16_t*>(item+off::item_anim_state);

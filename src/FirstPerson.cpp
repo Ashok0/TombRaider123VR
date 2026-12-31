@@ -4564,6 +4564,17 @@ void AdvanceLaraAnimation(uint8_t* item) {
          beforeState,afterState,beforeAnimation,afterAnimation,g_lastHeadWorld*180/Pi,g_lastBodyYaw*180/Pi);
 }
 
+// Pulling up from a ledge into a crawlspace (TR3 lara_col_hang) queues required
+// DUCK, but native Lara code never consumes or clears it: AnimateLara ignores
+// the item field, and savegames restore it. After that exit it reads 71 for
+// good, so treating it as a pending interaction refused every spliced jump and
+// landing. Real crouches use the state/goal, which callers check separately.
+// Any other required state, and 71 in TR1/2 (no crouch there), is honoured.
+bool RequiredStatePending(const uint8_t* item) {
+    const int required=*reinterpret_cast<const int16_t*>(item+off::item_required_state);
+    return required!=0 && !(BoundGame()==3 && required==71);
+}
+
 bool GroundGaitQueueAvailable(const uint8_t* item) {
     const int required=*reinterpret_cast<const int16_t*>(item+off::item_required_state);
     if(!required) return true;
@@ -4757,7 +4768,7 @@ bool GroundJumpReady(const uint8_t* item) {
         !VR().poseValid() || g_shifted || InInventory() || InTitle() || InCutscene() ||
         item!=*Ptr<uint8_t*>(g_boundDll->laraItem) || !CanWalk(item) ||
         (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8u) ||
-        *reinterpret_cast<const int16_t*>(item+off::item_required_state)!=0 ||
+        RequiredStatePending(item) ||
         !OrdinaryGroundAnimation(item)) return false;
     if (g_boundDll->module[4]==L'3' && (*Ptr<uint16_t>(g_boundDll->lara+60)&4u)) return false;
     if(!GroundJumpControlsAvailable()) return false;
