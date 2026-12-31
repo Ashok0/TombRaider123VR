@@ -96,7 +96,9 @@ Remastered graphics. Every INI setting named here is under `[VR]` in
   engine's own collision. Stepping off a ledge produces a normal fall.
 - **Movement stabilisation.** Animation bob and sideways drift are removed from
   the camera while head tracking stays live.
-- **Responsive jumps.** There is no preparatory knee dip and ordinary landings
+- **Responsive jumps.** A takes off at once. Push LS within about a third of a
+  second after a straight-up jump and Lara glides into the forward, back or side
+  leap, landing where the normal leap would. There is no knee dip and ordinary landings
   recover immediately. Native clearance and hard falls are kept. Armed back/side
   jumps keep their intended direction.
 - **Running ledge-jump assist.** Holding A while running takes off on the last

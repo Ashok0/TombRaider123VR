@@ -96,6 +96,9 @@ void PortSetup(int game,int state,Vec direction,float heading=0) {
     portAnimations=portCommands=portCompression=0;portFloor=0;portCeiling=-1024;
     portDirectionClear=true;portLand=false;
 }
+int glideStep=0,glideCalls=0;
+void* __cdecl GlideFloor(int32_t,int32_t y,int32_t,int16_t*) { ++glideCalls;Check(y==-762,"leap clearance is asked from takeoff height");return &glideStep; }
+int32_t __cdecl GlideHeight(void*,int32_t,int32_t,int32_t) { return glideStep; }
 void TestJumpPort() {
     using namespace tr;using namespace tr::locomotion;
     for(int game:{1,2,3}) for(bool physical:{false,true}) for(int status:{0,2,4})
@@ -180,6 +183,63 @@ void TestJumpPort() {
                      "third person keeps native compression timing");
         Check(ticks==1 && collisions==1 && portAnimations==1,"jump runs exactly one simulation/collision tick");
         Check(*Ptr<uint32_t>(dll.input)&0x80000000u,"jump preserves unrelated native input");
+    }
+    // Jump first, LS afterwards: leave at once, then glide into the leap.
+    for(int game:{1,2,3}) for(int status:{0,4}) for(int delay:{1,2,5,10,11}) for(bool tap:{false,true})
+    for(Vec direction:{Vec{0,1},Vec{0,-1},Vec{-1,0},Vec{1,0}}) for(float heading:{0.f,-2.9f}) for(int step:{0,-384,-385,1024}) {
+        PortSetup(game,2,{},heading);auto* axes=Ptr<int16_t>(dll.analogInput);*Ptr<int16_t>(dll.lara+2)=int16_t(status);*Ptr<int16_t>(dll.lara+4)=1;
+        dll.getFloor=uint32_t(reinterpret_cast<uint64_t>(&GlideFloor)-g_boundBase);dll.getHeight=uint32_t(reinterpret_cast<uint64_t>(&GlideHeight)-g_boundBase);glideStep=step;glideCalls=0;
+        const auto poll=[&](Vec stick,bool jump) {
+            float x=stick.x,z=stick.z,turn=0;FirstPersonInput(x,z,turn,false,jump);
+            axes[0]=int16_t(std::lround(x*32767));axes[1]=int16_t(std::lround(z*32767));axes[2]=axes[3]=0;
+            *Ptr<uint32_t>(dll.input)=(jump ? 0x10u : 0u)|MovementAction({x,z},true);
+            Detour_LaraAboveWater(item,nullptr);
+        };
+        poll({},true);
+        Check(Field<int16_t>(24)==28 && (Field<uint16_t>(off::item_flags)&8) && portCommands==1,"Jump leaves the ground on its own tick");
+        for(int i=1;i<delay;++i) poll({},false);
+        Check(Field<int16_t>(24)==28,"centred stick stays an upright jump");
+        const int leap=direction.x<0?27:direction.x>0?26:direction.z<0?25:3;
+        const int next=direction.x<0?79:direction.x>0?81:direction.z<0?75:77;
+        const float yaw=MovementYaw(direction,heading);
+        const auto along=[&]() { return Field<PHD_3DPOS>(off::item_pos).x_pos*std::sin(yaw)+Field<PHD_3DPOS>(off::item_pos).z_pos*std::cos(yaw); };
+        const float start=along();
+        poll(direction,false);
+        const bool glide=delay<=10 && step>=-384;
+        Check((Field<int16_t>(24)==next && Field<int16_t>(18)==leap)==glide && (Field<int16_t>(24)==28)==!glide,"LS soon after takeoff leaps that way; too late or facing a wall stays upright");
+        if(!glide) continue;
+        Check(along()-start>48 && along()-start<75,"glide starts on the same tick, never faster than a running jump");
+        // Follow to takeoff height and beyond, against the native -100/50 arc.
+        int tick=delay+1,level=0;float at=0;int peak=0;
+        while(tick<48) {
+            poll(tap ? Vec{} : direction,false);++tick;peak=std::min(peak,int(Field<PHD_3DPOS>(off::item_pos).y_pos));
+            if(!level && Field<PHD_3DPOS>(off::item_pos).y_pos>=0) { level=tick;at=along(); }
+            if(tick==47) {
+                const int y=-100*tick+3*tick*(tick+1);
+                Check(std::fabs(along()-50.f*tick)<75 && std::abs(Field<PHD_3DPOS>(off::item_pos).y_pos-y)<60,"longer falls land where the native leap lands");
+                Check(Field<int16_t>(34)==50 && Field<int16_t>(36)==-100+6*tick,"native leap speeds resume below takeoff height");
+            }
+        }
+        Check(level>=32 && level<=34 && std::fabs(at-50.f*level)<75,"level landing matches the native leap, tapped or held");
+        Check(peak>=-953,"glide never rises above an upright jump");
+        Check(portCommands==1 && portAnimations==48,"glide adds no takeoff or simulation tick");
+    }
+    for(int game:{1,2,3}) for(int guard=0;guard<4;++guard) { // not our clean upright jump any more
+        const float heading=0;const int status=0;PortSetup(game,2,{},heading);auto* axes=Ptr<int16_t>(dll.analogInput);*Ptr<int16_t>(dll.lara+2)=int16_t(status);*Ptr<int16_t>(dll.lara+4)=1;
+        dll.getFloor=uint32_t(reinterpret_cast<uint64_t>(&GlideFloor)-g_boundBase);dll.getHeight=uint32_t(reinterpret_cast<uint64_t>(&GlideHeight)-g_boundBase);glideStep=0;
+        const auto poll=[&](Vec stick,bool jump) {
+            float x=stick.x,z=stick.z,turn=0;FirstPersonInput(x,z,turn,false,jump);
+            axes[0]=int16_t(std::lround(x*32767));axes[1]=int16_t(std::lround(z*32767));axes[2]=axes[3]=0;
+            *Ptr<uint32_t>(dll.input)=(jump ? 0x10u : 0u)|MovementAction({x,z},true);
+            Detour_LaraAboveWater(item,nullptr);
+        };
+        poll({},true);poll({},false);
+        if(guard==0) Field<int16_t>(36)=5;   // bumped the ceiling
+        if(guard==1) Field<int16_t>(18)=10;       // caught a ledge
+        if(guard==2) g_active=false; // third person
+        if(guard==3) dll.getFloor=0;
+        const int before=Field<int16_t>(24);poll({0,1},false);
+        Check(Field<int16_t>(24)==before,"interrupted upright jumps are never redirected");
     }
     for(int game:{1,2,3}) for(bool first:{false,true}) for(int stride:{0,10,11,21}) {
         PortSetup(game,1,{0,1});Field<int16_t>(26)=int16_t(stride);*Ptr<uint32_t>(dll.input)=0x11;

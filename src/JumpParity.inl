@@ -85,6 +85,8 @@ void SkipFirstPersonJumpPreparation(uint8_t* item) {
        !validTakeoff(74,25,75,3) || !validTakeoff(76,3,77,3) ||
        !validTakeoff(78,27,79,3) || !validTakeoff(80,26,81,3) ||
        !validTakeoff(91,28,28,3)) return;
+    const bool neutral=!(*Ptr<uint32_t>(g_boundDll->input)&locomotion::Directions) &&
+        (!g_haveManualInput || locomotion::Length(g_manualLocal)<=.0001f);
     // Compression normally rejects low ceilings and unsupported ground before
     // takeoff. Query the same standing hull before skipping those frames;
     // uneven support stays native until its floor adjustment has settled.
@@ -109,4 +111,57 @@ void SkipFirstPersonJumpPreparation(uint8_t* item) {
     // Death/fall/other requests retain native dispatch instead of forcing a jump.
     const int takeoff=goal==3 ? 76 : goal==25 ? 74 : goal==27 ? 78 : goal==26 ? 80 : goal==15 ? 91 : -1;
     if(takeoff>=0) launch(takeoff);
+    if(takeoff==91 && neutral) g_lateJump.Arm(item,AppFlag(drva::app_off::level),pos.y_pos);
+}
+
+// Jump first, LS a moment later: glide out of the upright jump into the native
+// forward/back/side leap, which then owns collision, grabs and landing.
+void TurnUprightJump(uint8_t* item) {
+    using namespace locomotion;
+    const bool airborne=item && item==g_headingItem && (*reinterpret_cast<const uint16_t*>(item+off::item_flags)&8u)!=0 && LaraWaterStatus()==0 &&
+        *reinterpret_cast<const int16_t*>(item+off::item_hit_points)>0;
+    if(!g_lateJump.Tick(item,AppFlag(drva::app_off::level),airborne)) return;
+    auto& forward=*reinterpret_cast<int16_t*>(item+34);
+    auto& fall=*reinterpret_cast<int16_t*>(item+36);
+    int speed=forward,fallSpeed=fall;
+    if(g_lateJump.speed) {
+        g_lateJump.Settle(fallSpeed,speed);
+        forward=int16_t(speed);fall=int16_t(fallSpeed);return;
+    }
+    auto& state=*reinterpret_cast<int16_t*>(item+off::item_anim_state);
+    auto& clip=*reinterpret_cast<int16_t*>(item+off::item_anim_number);
+    if(!g_active || !g_haveHeading || !Gate() || state!=28 || clip!=28 || !g_lateJump.CanTurn(fallSpeed)) {
+        g_lateJump.Reset();return;
+    }
+    if(Length(g_lateStick)<=.0001f ||
+       !g_boundDll->anims || !g_boundDll->getFloor || !g_boundDll->getHeight) return;
+    const auto direction=MovementAction(g_lateStick,true)&Directions;
+    const int leap=direction==Forward ? 3 : direction==Back ? 25 : direction==Left ? 27 : direction==Right ? 26 : 0;
+    if(!leap) return;
+    const int next=leap==3 ? 77 : leap==25 ? 75 : leap==27 ? 79 : 81;
+    const auto* a=*Ptr<const uint8_t*>(g_boundDll->anims)+next*off::anim_stride;
+    const int first=*reinterpret_cast<const int16_t*>(a+20),last=*reinterpret_cast<const int16_t*>(a+22);
+    if(*reinterpret_cast<const int16_t*>(a+10)!=leap || first<0 || last<first) return;
+    // lara_as_compress refuses a leap into anything over 384 units higher just
+    // ahead. Ask from takeoff height, so jumping at a ledge stays an up-jump.
+    auto& pos=*reinterpret_cast<PHD_3DPOS*>(item+off::item_pos);
+    const float head=g_heading.World(VR().HeadYawRadians()),travel=MovementYaw(g_lateStick,head);
+    const int x=pos.x_pos+int(std::sin(travel)*256),z=pos.z_pos+int(std::cos(travel)*256);
+    using GetFloor=void* (__cdecl*)(int32_t,int32_t,int32_t,int16_t*);
+    using GetHeight=int32_t (__cdecl*)(void*,int32_t,int32_t,int32_t);
+    int16_t room=*reinterpret_cast<const int16_t*>(item+off::item_room_number);
+    void* floor=reinterpret_cast<GetFloor>(g_boundBase+g_boundDll->getFloor)(x,g_lateJump.launchY-762,z,&room);
+    const int height=floor ? reinterpret_cast<GetHeight>(g_boundBase+g_boundDll->getHeight)(floor,x,g_lateJump.launchY-762,z) : -32512;
+    if(height==-32512 || height-g_lateJump.launchY < -384) return;
+    g_lateJump.Turn(fallSpeed,speed);
+    forward=int16_t(speed);fall=int16_t(fallSpeed);
+    state=int16_t(leap);*reinterpret_cast<int16_t*>(item+off::item_goal_state)=int16_t(leap);
+    clip=int16_t(next);*reinterpret_cast<int16_t*>(item+off::item_anim_number+2)=int16_t(std::min(first+g_lateJump.ticks,last));
+    pos.y_rot=Angle(head);
+    *Ptr<int16_t>(g_boundDll->lara+252)=0;
+    *Ptr<int16_t>(g_boundDll->lara+254)=Angle(travel);
+    auto* analog=Ptr<int16_t>(g_boundDll->analogInput);
+    analog[2]=analog[3]=Angle(head); // steer the leap from this view, as at takeoff
+    if(g_jumpBodyBlend.valid) g_jumpBodyBlend.mode=-1; // ease the pose across
+    LogF("firstperson: upright jump turned into leap %d after %d ticks, speed %d",leap,g_lateJump.ticks,speed);
 }

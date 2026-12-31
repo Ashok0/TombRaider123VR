@@ -1,0 +1,8 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+ground_queue_test.cpp
+InlineHook.cpp
+Log.cpp
+stubs.cpp
+Generating Code...
+PASS: 11716 focused ground-queue checks (TR3 fix, TR1/2 guards)

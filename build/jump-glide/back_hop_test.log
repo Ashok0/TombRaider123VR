@@ -1,0 +1,8 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+back_hop_test.cpp
+InlineHook.cpp
+Log.cpp
+stubs.cpp
+Generating Code...
+PASS: 7291 third-person hop and first-person preservation checks (TR1/2/3)

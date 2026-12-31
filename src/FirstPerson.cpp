@@ -39,6 +39,7 @@
 #include "JumpArmIK.h"
 #include "TraversalArmIK.h"
 #include "JumpBodyBlend.h"
+#include "LateJump.h"
 #include "BulletDecals.h"
 #include "SceneCamera.h"
 #include "HeadAudio.h"
@@ -353,6 +354,7 @@ locomotion::Vec g_manualWorld;
 bool g_haveManualInput = false;
 bool g_shifted = false;
 bool g_jumpPressed = false;
+locomotion::Vec g_lateStick{}; // LS during an upright jump, which otherwise ignores it
 bool g_thirdPersonBackHopPressed = false;
 struct GroundJumpIntent {
     bool held=false, pending=false;
@@ -516,6 +518,7 @@ int g_groundGaitObject=-1;
 bool g_bodyLanding=false;
 firstperson::BodyVisibilityRecovery g_bodyVisibility;
 firstperson::JumpLanding g_jumpLanding;
+firstperson::LateJump g_lateJump;
 firstperson::LandingDip g_landingDip;
 firstperson::GroundGaitReference g_jumpBodyReference;
 firstperson::JumpBodyBlend g_jumpBodyBlend;
@@ -571,7 +574,7 @@ void ResetBodyFollower(bool preserveFit=false) {
     g_torsoPose.Reset();
     g_groundGait.Reset();g_groundGaitObject=-1;
     g_bodyLanding=false;g_bodyVisibility={};
-    g_jumpBodyBlend.Reset();g_jumpLanding.Reset();g_landingDip.Reset();g_jumpBodyReference.Reset();g_jumpBodyObject=-1;
+    g_jumpBodyBlend.Reset();g_lateJump.Reset();g_jumpLanding.Reset();g_landingDip.Reset();g_jumpBodyReference.Reset();g_jumpBodyObject=-1;
     g_bodyWristSeamMask=0;
     g_pistolAnimation.Reset();
     g_heightCrouch={};g_physicalCrouchCamera=false;
@@ -5210,6 +5213,7 @@ void __cdecl Detour_LaraAboveWater(uint8_t* item, void* nativeCollision) {
             lastState = state;
         }
     }
+    TurnUprightJump(item);
     jumpInput.Prepare();
     ObserveJumpLanding(item);
     if (g_groundMoveAction) PrepareGroundDirection(item,g_groundMoveAction);
@@ -6892,6 +6896,7 @@ void FirstPersonInput(float& leftX, float& leftY, float& rightX, bool shifted,
     g_haveManualInput = false;
     g_shifted = shifted;
     g_jumpPressed = jumpPressed;
+    g_lateStick = {};
     // Record the untransformed chord even when the first-person view is off.
     // A suspended first-person camera must not enable a third-person shortcut.
     g_thirdPersonBackHopPressed=Cfg().hybridModernTankControls && walkPressed && !shifted && !jumpPressed &&
@@ -6920,6 +6925,7 @@ void FirstPersonInput(float& leftX, float& leftY, float& rightX, bool shifted,
     const bool ground = CanWalk(item);
     const bool jump = IsJumpSteeringState(state) && LaraWaterStatus() == 0
         && *reinterpret_cast<const int16_t*>(item + off::item_hit_points) > 0;
+    if (state==28 && !shifted && Length(Vec{leftX,leftY})>=0.20f) g_lateStick={leftX,leftY};
     const bool wade = CanWade(item);
     if (!ground && !jump && !wade && !CanSteerMonkeyBars(item) && !CanSteerCrouch(item)) { g_renderTurn.Reset(); return; }
     g_renderTurn.Sample(turnRate, TurnTime());

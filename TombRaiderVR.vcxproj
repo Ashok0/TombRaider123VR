@@ -207,6 +207,7 @@
     <ClInclude Include="src\LedgeCatchHaptics.h" />
     <ClInclude Include="src\LedgeGrabFeedback.h" />
     <ClInclude Include="src\JumpLanding.h" />
+    <ClInclude Include="src\LateJump.h" />
     <ClInclude Include="src\JumpAddresses.inl" />
     <ClInclude Include="src\JumpParity.inl" />
     <ClInclude Include="src\Sky.h" />

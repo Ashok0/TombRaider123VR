@@ -1,0 +1,8 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+jump_arms_selftest.cpp
+InlineHook.cpp
+Log.cpp
+stubs.cpp
+Generating Code...
+PASS: 31391 TR1-3 jump arm continuity checks
