@@ -1,0 +1,11 @@
+physics_selftest.cpp
+stub.cpp
+GL.cpp
+InlineHook.cpp
+Log.cpp
+Generating Code...
+Landing peaks: 60Hz 12.313, 90Hz 12.472, 120Hz 12.395
+effects: 33 real vertex sources, 46 real fragment sources compiled
+C:\dev\TombRaider123VR\PDB\tomb123.exe: 8 skin sources, 288 native hand shader pairs compiled
+Physics self-test: 1910 checks passed
+exit 0

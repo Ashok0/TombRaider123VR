@@ -1,0 +1,47 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+
+  Assembling src\ClassicItemMatrixBridge.asm...
+  Callsite.cpp
+  DynamicBones.cpp
+  BoneSkin.cpp
+  BulletDecals.cpp
+  RifleScope.cpp
+  WetDrips.cpp
+  WaterEffects.cpp
+  Parallax.cpp
+  WristHud.cpp
+  HeadAudio.cpp
+  SceneCamera.cpp
+  Config.cpp
+  VRMenu.cpp
+  VRNativeMenu.cpp
+  dllmain.cpp
+  Engine.cpp
+  EnhancedEffects.cpp
+  GL.cpp
+  GameDll.cpp
+  Gamepad.cpp
+  CollectionParity.cpp
+  Hooks.cpp
+  InlineHook.cpp
+  Log.cpp
+  FirstPerson.cpp
+  PortalCull.cpp
+  Sky.cpp
+  StereoRenderer.cpp
+  VRSystem.cpp
+  VideoPanel.cpp
+C:\dev\TombRaider123VR\src\FirstPerson.cpp(997,32): warning C4456: declaration of 'local' hides previous local declaration [C:\dev\TombRaider123VR\TombRaiderVR.vcxproj]
+      C:\dev\TombRaider123VR\src\FirstPerson.cpp(942,19):
+      see declaration of 'local'
+  
+C:\dev\TombRaider123VR\src\FirstPerson.cpp(3284,39): warning C4456: declaration of 'r' hides previous local declaration [C:\dev\TombRaider123VR\TombRaiderVR.vcxproj]
+      C:\dev\TombRaider123VR\src\FirstPerson.cpp(3074,11):
+      see declaration of 'r'
+  
+  Generating code
+  Previous IPDB not found, fall back to full compilation.
+  All 3830 functions were compiled because no usable IPDB/IOBJ from previous compilation was found.
+  Finished generating code
+  TombRaiderVR.vcxproj -> C:\dev\TombRaider123VR\build\bangs\release\TombRaiderVR.dll

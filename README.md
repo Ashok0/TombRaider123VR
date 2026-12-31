@@ -52,6 +52,9 @@ Remastered graphics. Every INI setting named here is under `[VR]` in
   textures are used; no EffectRetex DDS pack is needed (`EnhancedEffects`).
 - **HD chest physics** ported from TR4/5, with the same landing response and
   tuning (enabled by default; see [chest physics](docs/chest-physics.md)).
+- **Lara's bangs move.** The long lock at her temple swings as she runs, falls,
+  lands and tilts her head, and slides along her face instead of through it
+  (`BangPhysics`, 0-200%).
 - **Classic or Remastered graphics.** Y + RT toggles them in gameplay and in the
   title ring. First person works in both.
 - **Colour scheme.** Dark (default) or Brighter presentation, switchable live in

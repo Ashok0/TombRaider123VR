@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 47189 bytes, 969 lines.
+// Source: TombRaiderVR.ini, 47445 bytes, 973 lines.
 #pragma once
 
 namespace tr {
@@ -941,6 +941,10 @@ DynamicBonesDebugScale=1.0
 DynamicBonesSeparation=12.0
 DynamicBonesMaxDisplace=40.0
 DynamicBonesTeleport=900.0
+; Lara's bangs swing as she runs, falls, lands and tilts her head (Remastered
+; graphics). Percent of the normal motion: 0 = off, 100 = normal, 200 = strongest.
+; Needs DynamicBones=1. Turning it on from 0 takes effect after a restart.
+BangPhysics=100
 DynamicBonesReportFrames=900
 DynamicBonesLogJoints=0
 
@@ -948,7 +952,8 @@ DynamicBonesLogJoints=0
 FirstPersonRoomscaleDriftMetres=0.004
 
 ; Legacy values retained from that profile for compatibility/history.
-; These keys are not read by the current TR1-3 VR implementation.
+)INI"
+           R"INI(; These keys are not read by the current TR1-3 VR implementation.
 FirstPersonBodyDeadzoneMovingDegrees=0
 FirstPersonBodyTurnMovingScale=3
 FirstPersonHeadSmoothing=0.06
@@ -956,8 +961,7 @@ FirstPersonSteerWithController=1
 FirstPersonSteerHand=0
 FirstPersonStickTurnDegreesPerFrame=2.5
 FirstPersonRoomscaleStickDriftMetres=0.05
-)INI"
-           R"INI(MenuChordSeconds=1.0
+MenuChordSeconds=1.0
 MenuChordPressSeconds=0.15
 FirstPersonMotionControls=1
 FirstPersonVRIK=1

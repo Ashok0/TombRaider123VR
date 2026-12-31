@@ -1,5 +1,6 @@
 #include "BoneSkin.h"
 #include "DynamicBones.h"
+#include "BangPhysics.h"
 #include "Engine.h"
 #include "GameDll.h"
 #include "GL.h"
@@ -235,6 +236,19 @@ void __fastcall Detour_shader_init(Shader* shader, int cull, int fvf,
             Log("handskin: shader patch rejected; retaining native masked hand fallback");
         }
     }
+    // Swinging bangs (BangPhysics.h).
+    std::string bangVs;
+    if(c.enabled && c.dynamicBones && c.bangPhysics>0 && useVs && useFs) {
+        bangVs=useVs;
+        if(bangs::Patch(bangVs)) {
+            gl::Load();
+            if(gl::LoadedShaderApi() && HandProgramCompiles(bangVs,useFs)) {
+                useVs=bangVs.c_str();
+                static int bangPatched=0;
+                if(++bangPatched==1) Log("bangs: hair motion added to Lara's skin shaders");
+            } else Log("bangs: shader rejected; retaining previous shader");
+        }
+    }
     std::string effectVs, effectFs;
     if (EnhancedEffectsReady() && useVs && useFs) {
         effectVs = useVs; effectFs = useFs;
@@ -342,6 +356,8 @@ struct ProgramState {
     bool bodyMaskLive = false;
     GLint locShadow = -2;
     bool shadowLive = false;
+    GLint locBangCount = -2, locBangStrand = -2, locBangMove = -2;
+    bool bangLive = false;
     GLint locSlide = -2, locSlideRange = -2;
     bool slideLive = false;
 };
@@ -350,6 +366,9 @@ ProgramState g_prog[kMaxProgram];
 void InvalidateProgram(uint32_t program) {
     if (program < kMaxProgram) g_prog[program] = ProgramState{};
 }
+
+struct BangMesh { GLuint vertices=0,indices=0; std::vector<bangs::Strand> strands; };
+std::vector<BangMesh> g_bangMeshes;
 
 // --- the chest region ---------------------------------------------------------
 
@@ -1095,6 +1114,7 @@ void BoneSkinResetRegion() {
     g_bodyOnPatched = false;
     g_warnedUnpatchedBody = false;
     g_layoutWarned = false;
+    g_bangMeshes.clear();   // buffer names are reused by the next level
     // Keep per-program live flags: the next non-body draw must clear uniforms.
 }
 
@@ -1201,7 +1221,90 @@ const SlideRange* MeasureShotgunSlide(GLuint program) {
     return &g_slideRanges.back();
 }
 
-void BoneSkinAfterValidate(bool jointApplied) {
+// The bangs in the skin mesh being drawn, found once per buffer. The engine's
+// own buffer names are the key, so a repeat draw asks GL nothing.
+const BangMesh* MeasureBangs(GLuint program,const void* drawn) {
+    if (!drawn) return nullptr;
+    // ogl_draw binds the array at +0, the indices at +4 and the vertices at +8.
+    const GLuint indexName=static_cast<const uint32_t*>(drawn)[1],vertexName=static_cast<const uint32_t*>(drawn)[2];
+    if (!vertexName || !indexName) return nullptr;
+    for (const auto& m:g_bangMeshes) if (m.vertices==vertexName && m.indices==indexName) return &m;
+    Attr coord,joints,weights;
+    GLint boundIndices=0;
+    glGetIntegerv(0x8895 /* GL_ELEMENT_ARRAY_BUFFER_BINDING */,&boundIndices);
+    if (!QueryAttr(program,"aCoord",coord) || !QueryAttr(program,"aLight",joints) ||
+        !QueryAttr(program,"aColor",weights) || coord.size<3 || joints.size<3 || weights.size<3 ||
+        coord.buf!=vertexName || joints.buf!=vertexName || weights.buf!=vertexName ||
+        GLuint(boundIndices)!=indexName) return nullptr;
+    BangMesh mesh{vertexName,indexName,{}};
+    GLint oldBuffer=0,vertexBytes=0,elementBytes=0;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldBuffer);
+    gl::BindBuffer(GL_ARRAY_BUFFER,vertexName);
+    gl::GetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&vertexBytes);
+    gl::GetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&elementBytes);
+    std::vector<uint8_t> vertices,indices;
+    if (vertexBytes>0 && vertexBytes<=64*1024*1024 && elementBytes>0 && elementBytes<=64*1024*1024) {
+        vertices.resize(vertexBytes);indices.resize(elementBytes);
+        gl::GetBufferSubData(GL_ARRAY_BUFFER,0,vertexBytes,vertices.data());
+        gl::GetBufferSubData(GL_ELEMENT_ARRAY_BUFFER,0,elementBytes,indices.data());
+    }
+    gl::BindBuffer(GL_ARRAY_BUFFER,oldBuffer);
+    const size_t need=std::max({coord.offset+coord.elemBytes,joints.offset+joints.elemBytes,weights.offset+weights.elemBytes});
+    const size_t count=vertices.size()>=need && coord.stride>0 ? (vertices.size()-need)/size_t(coord.stride)+1 : 0;
+    if (count>0 && count<2000000) {
+        // 32-bit first, as in MeasureShotgunSlide.
+        std::vector<uint32_t> index;
+        for (int bytes:{4,2}) {
+            index.assign(indices.size()/bytes,0);
+            bool valid=!index.empty();
+            for (size_t i=0;i<index.size() && valid;++i) {
+                std::memcpy(&index[i],indices.data()+i*bytes,bytes);
+                valid=index[i]<count;
+            }
+            if (valid) break;
+            index.clear();
+        }
+        const auto at=[&](const Attr& a,size_t i) { return vertices.data()+a.offset+i*size_t(a.stride); };
+        const float full=weights.norm ? .97f : 247.f;
+        if (!index.empty()) mesh.strands=bangs::FindStrands(count,index,
+            [&](size_t i,float* p) { for (int k=0;k<3;++k) p[k]=Component(at(coord,i),coord,k); },
+            [&](size_t i) { return Component(at(weights,i),weights,0)>full ? int(Component(at(joints,i),joints,0)+.5f) : -1; });
+        LogF("bangs: mesh vertices=%zu indices=%zu strands=%zu",count,index.size(),mesh.strands.size());
+    }
+    if (g_bangMeshes.size()>=64) g_bangMeshes.clear();
+    g_bangMeshes.push_back(std::move(mesh));
+    return &g_bangMeshes.back();
+}
+
+void UploadBangs(ProgramState& ps,GLuint program,const void* drawn) {
+    if (ps.locBangCount==-2) {
+        ps.locBangCount=gl::GetUniformLocation(program,"uBangCount");
+        ps.locBangStrand=gl::GetUniformLocation(program,"uBangStrand");
+        ps.locBangMove=gl::GetUniformLocation(program,"uBangMove");
+    }
+    if (ps.locBangCount<0 || ps.locBangStrand<0 || ps.locBangMove<0) return;
+    int count=0;
+    const float strength=Cfg().bangPhysics*.01f;
+    float swing[bangs::kSprings][3];
+    bool ready=strength>0 && DynamicBonesLaraScope();
+    for (int s=0;s<bangs::kSprings && ready;++s) ready=DynamicBonesBangs(s,swing[s]);
+    if (ready) if (const auto* mesh=MeasureBangs(program,drawn)) {
+        float strand[bangs::kMaxStrands][4],move[bangs::kMaxStrands][4]={};
+        for (const auto& s:mesh->strands) {
+            strand[count][0]=float(s.first);strand[count][1]=float(s.last);
+            strand[count][2]=s.rootY;strand[count][3]=s.tipY;
+            bangs::Shape(s,swing[count%bangs::kSprings],strength,move[count]);
+            move[count][3]=s.side;
+            ++count;
+        }
+        if (count) { gl::Uniform4fv(ps.locBangStrand,count,strand[0]);gl::Uniform4fv(ps.locBangMove,count,move[0]); }
+    }
+    // Uniforms persist, and other characters share these programs.
+    if (count || ps.bangLive) gl::Uniform1i(ps.locBangCount,count);
+    ps.bangLive=count>0;
+}
+
+void BoneSkinAfterValidate(bool jointApplied,const void* drawn) {
     // This runs after native validate_draw uploads its masked palette and
     // before drawing. Eye hands use a rigid wrist; tracked shadows retain the
     // complete arm palette and rigid hand vertices without zero-bone shrinkage.
@@ -1246,6 +1349,7 @@ void BoneSkinAfterValidate(bool jointApplied) {
                 p.wetLive=active;
                 }
             }
+            UploadBangs(p,program,drawn);
             if (p.locSlide==-2) {
                 p.locSlide=gl::GetUniformLocation(program,"uShotgunSlide");
                 p.locSlideRange=gl::GetUniformLocation(program,"uShotgunSlideRange[0]");

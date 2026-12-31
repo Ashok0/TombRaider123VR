@@ -610,7 +610,7 @@ void __cdecl Detour_validate_draw() {
         ~PhysicsDrawGuard() {
             const bool jointApplied = DynamicBonesAppliedToDraw();
             DynamicBonesRestoreDraw();
-            BoneSkinAfterValidate(jointApplied);
+            BoneSkinAfterValidate(jointApplied,g_pickupDrawMesh);
             EnhancedEffectsAfterValidate();
             WaterAfterValidate();
             ParallaxAfterValidate();

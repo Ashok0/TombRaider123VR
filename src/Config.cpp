@@ -465,6 +465,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.dynamicBonesRegionDebug = GetFloat(L"DynamicBonesRegionDebug", g_cfg.dynamicBonesRegionDebug, ini);
     g_cfg.dynamicBonesDebugScale = GetFloat(L"DynamicBonesDebugScale", g_cfg.dynamicBonesDebugScale, ini);
     g_cfg.dynamicBonesMaxDisplace = GetFloat(L"DynamicBonesMaxDisplace", g_cfg.dynamicBonesMaxDisplace, ini);
+    g_cfg.bangPhysics            = GetFloat(L"BangPhysics",            g_cfg.bangPhysics,            ini);
     g_cfg.dynamicBonesTeleport   = GetFloat(L"DynamicBonesTeleport",   g_cfg.dynamicBonesTeleport,   ini);
     g_cfg.dynamicBonesReportFrames = GetInt(L"DynamicBonesReportFrames", g_cfg.dynamicBonesReportFrames, ini);
     g_cfg.dynamicBonesLogJoints  = GetBool (L"DynamicBonesLogJoints",  g_cfg.dynamicBonesLogJoints,  ini);
@@ -494,6 +495,8 @@ void LoadConfig(const wchar_t* ini) {
     if (!std::isfinite(g_cfg.dynamicBonesMaxDisplace)) g_cfg.dynamicBonesMaxDisplace = physicsDefaults.dynamicBonesMaxDisplace;
     if (!std::isfinite(g_cfg.dynamicBonesTeleport)) g_cfg.dynamicBonesTeleport = physicsDefaults.dynamicBonesTeleport;
     if (g_cfg.dynamicBonesStiffness <= 0.0f) g_cfg.dynamicBonesStiffness = physicsDefaults.dynamicBonesStiffness;
+    if (!std::isfinite(g_cfg.bangPhysics)) g_cfg.bangPhysics = physicsDefaults.bangPhysics;
+    g_cfg.bangPhysics = std::fmin(std::fmax(g_cfg.bangPhysics, 0.0f), 200.0f);
     if (g_cfg.dynamicBonesTeleport <= 0.0f) g_cfg.dynamicBonesTeleport = physicsDefaults.dynamicBonesTeleport;
     if (g_cfg.dynamicBonesSeparation <= 0.0f) g_cfg.dynamicBonesSeparation = physicsDefaults.dynamicBonesSeparation;
     if (g_cfg.dynamicBonesDamping < 0.0f) g_cfg.dynamicBonesDamping = physicsDefaults.dynamicBonesDamping;

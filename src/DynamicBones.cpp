@@ -1,5 +1,6 @@
 #include "FirstPerson.h"
 #include "DynamicBones.h"
+#include "BangPhysics.h"
 #include "BoneSkin.h"
 #include "GameDll.h"
 #include "Engine.h"
@@ -94,6 +95,13 @@ bool  g_haveThis  = false;
 bool  g_havePrev  = false;
 Joint g_torsoThis = {};
 Joint g_torsoPrev = {};
+
+// Lara's head this frame, in world space, for her bangs.
+bangs::Solver g_bangs;
+bool  g_haveHead = false;
+float g_head[12] = {};
+float g_bangPeak = 0.0f, g_bangSum = 0.0f;
+unsigned g_bangFrames = 0;
 
 int   g_numJoints      = 0;
 int   g_reportedJoints = -1;
@@ -290,6 +298,8 @@ bool Install(const GameDllLayout& d, uint64_t base) {
 
 void ResetSolver() {
     std::memset(g_bone, 0, sizeof(g_bone));
+    g_bangs.Reset();
+    g_haveHead = false;
     g_haveThis = g_havePrev = false;
     g_settled  = false;
     g_numJoints = 0;
@@ -683,6 +693,16 @@ void Report() {
          g_peakDrive, g_peakAccel, g_peakUsed, g_peakDisp,
          d[0][0], d[0][1], d[0][2], d[1][0], d[1][1], d[1][2]);
 
+    {
+        // What her bangs really did, so "nothing moves" can be told apart from
+        // "it moves too little to see".
+        LogF("bangs: swing peak=%.1f average=%.1f units over %u frames, cuts=%u",
+             g_bangPeak, g_bangFrames ? g_bangSum / g_bangFrames : 0.0f,
+             g_bangFrames, g_bangs.Cuts());
+        g_bangPeak = g_bangSum = 0.0f;
+        g_bangFrames = 0;
+    }
+
     // The number that settles whether jumps register every time: each jump
     // should pair with a landing, and each landing should carry a fallspeed.
     if (c.dynamicBonesDriveMode == 1) {
@@ -801,6 +821,16 @@ void DynamicBonesObserveDraw() {
         g_numJoints  = kLaraJoints;
         g_laraShader = vs.shader;
 
+        // The palette is relative to the game camera. Put the head back in the
+        // world, or every camera move would shake her hair.
+        const auto* w2v = g_boundDll && g_boundDll->w2vMatrix
+            ? reinterpret_cast<const int32_t*>(g_boundBase + g_boundDll->w2vMatrix) : nullptr;
+        g_haveHead = w2v && (w2v[0] || w2v[5] || w2v[10]);
+        if (g_haveHead) {
+            std::memcpy(g_head, nativePalette + bangs::kHeadJoint * 12, sizeof(g_head));
+            for (int a = 0; a < 3; ++a) g_head[a * 4 + 3] += static_cast<float>(w2v[a * 4 + 3]);
+        }
+
         const int idx = Cfg().dynamicBonesTorsoJoint;
         if (idx < 0 || idx >= n) {
             static int complainedAbout = -2;
@@ -864,6 +894,8 @@ void DynamicBonesUpdate() {
     // against a stale anchor, and drop the previous-frame matrix so the gap
     // does not register as one enormous drive step when she comes back.
     if (!g_haveThis) {
+        g_bangs.Reset();
+        g_haveHead = false;
         // Do not replay a pre-menu landing or use a stale torso after loading.
         g_havePrev = false;
         g_settled = false;
@@ -931,6 +963,18 @@ void DynamicBonesUpdate() {
     g_lockSeen = false;
 
     Solve(dt);
+    if (g_haveHead) {
+        g_bangs.Step(g_head, dt);
+        if (g_bangs.Ready()) {
+            float swing[3];
+            g_bangs.Displacement(0, swing);
+            const float size = Len3(swing);
+            g_bangPeak = std::fmax(g_bangPeak, size);
+            g_bangSum += size;
+            ++g_bangFrames;
+        }
+    }
+    g_haveHead = false;
 
     float disp[2][3] = {};
     if (DynamicBonesDisplacement(disp)) {
@@ -962,6 +1006,14 @@ bool DynamicBonesDisplacement(float out[2][3]) {
 
 bool DynamicBonesRenderBody() {
     return g_drawRenderBody && g_boundDll != nullptr;
+}
+
+bool DynamicBonesLaraScope() { return g_inLara && g_boundDll != nullptr; }
+
+bool DynamicBonesBangs(int spring, float out[3]) {
+    if (!g_bangs.Ready() || !g_boundDll || spring < 0 || spring >= bangs::kSprings) return false;
+    g_bangs.Displacement(spring, out);
+    return true;
 }
 
 bool DynamicBonesWorldOffset(float out[3]) {

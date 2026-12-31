@@ -19,6 +19,13 @@ bool DynamicBonesAppliedToDraw();
 // world offset has the gravity equilibrium removed, so rest keeps the mesh.
 bool DynamicBonesRenderBody();
 bool DynamicBonesWorldOffset(float out[3]);
+// True while the game's own DrawLaraHD is on the stack: Lara, in any pass.
+bool DynamicBonesLaraScope();
+
+// How far the tips of one group of bangs have swung, in the head's bind-space
+// frame (BangPhysics.h). False until a body draw has driven the solver.
+bool DynamicBonesBangs(int spring, float out[3]);
+
 bool DynamicBonesTorsoFrame(float out[12]);
 bool DynamicBonesLaraForward(float out[3]);
 bool DynamicBonesDisplacement(float out[2][3]);

@@ -850,6 +850,10 @@ struct Config {
     float dynamicBonesSeparation = 12.0f;
     float dynamicBonesMaxDisplace = 40.0f;
     float dynamicBonesTeleport  = 900.0f;
+
+    // Lara's bangs swing with her head (BangPhysics.h). Percent of
+    // the normal motion, 0..200; 0 leaves the shaders alone. Needs dynamicBones.
+    float bangPhysics           = 100.0f;
     int   dynamicBonesReportFrames = 900;
     bool  dynamicBonesLogJoints = false;
 };
