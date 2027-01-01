@@ -96,6 +96,11 @@ bool FirstPersonDrawingTrackedArms();
 // Inside Lara's own body or braid draw (HD models).
 bool FirstPersonDrawingLara();
 // Aim diagnostics: log a new bullet hole against the last traced shot.
+// Lara's ankles and where her toes point, in the world; left foot first. From
+// the legs as the mod draws them when it does (`drawn`), otherwise from her
+// animation. False while she is swimming, wading or riding.
+struct FootPose { float ankle[3],toe[3]; };
+bool LaraFeet(FootPose out[2],bool& drawn);
 void FirstPersonAimCheckHole(const float point[3]);
 // Returns true when physical Y was consumed to holster first-person guns.
 bool FirstPersonGunTriggers(uint8_t& left, uint8_t& right, bool chordConsumed, bool y=false);

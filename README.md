@@ -548,6 +548,11 @@ is reached, then the oldest goes. A hole disappears if its surface moves, for ex
 door that opens, and all holes clear on a level change. Like the blood below, they
 come back with a save. `BulletHoles=0` turns them off.
 
+**Shoe prints.** Lara leaves boot prints in the snow of TR1 (Caves), TR2 (Tibetan Foothills, Catacombs of the Talion, Ice Palace and the Golden Mask levels
+Cold War, Fool's Gold and Furnace of the Gods) and TR3 (Antarctica, RX-Tech Mines, Tinnos, Meteorite Cavern, Reunion). They appear where her feet are seen to
+land, in first and third person, and fade slowly over `SnowFootprintSeconds` (default 90; `0` turns them off). At most
+256 are kept. In snow they replace the game's own short-lived prints, where it has them. They are not kept in saves.
+
 **Bodies and blood.** Defeated enemies stay where they fell. TR1 already keeps its bodies. TR2 and TR3 remove only the ones a level marks for
 clean-up; those now stay too. Enemies that explode still do. Once more than
 `EnemyBodyLimit` marked bodies are down, the longest-dead goes when out of view. `KeepEnemyBodies=0` restores the original behaviour.
@@ -979,6 +984,7 @@ about every decorative reflective surface.
 | `BulletHoleLimit` | `64` | How many bullet holes stay (1-256); the oldest goes first. |
 | `BloodStains` | `1` | Blood stays on floors and walls, with a pool under enemies that bled. |
 | `BloodStainLimit` | `128` | How many stains stay (1-256); the oldest goes first. |
+| `SnowFootprintSeconds` | `90` | How long Lara's shoe prints in snow take to fade (up to 600); `0` turns them off. |
 | `KeepEnemyBodies` | `1` | Defeated enemies stay where they fell. |
 | `EnemyBodyLimit` | `32` | How many bodies are kept (1-256); the longest-dead goes first. |
 | `HeadRelativeAudio` | `1` | Sounds pan and fade from the headset's position and facing instead of the game camera. |

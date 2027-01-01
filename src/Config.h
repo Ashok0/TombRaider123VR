@@ -19,6 +19,7 @@ struct Config {
     int   bulletHoleLimit  = 64;   // 1..256, oldest replaced first
     bool  bloodStains = true;     // blood marks floors and walls and stays
     int   bloodStainLimit = 128;  // oldest stain is replaced first (1..256)
+    float snowFootprintSeconds=90; // how long shoe prints take to fade; 0 = none
     bool  keepEnemyBodies = true; // defeated enemies stay where they fell
     int   enemyBodyLimit = 32;    // longest-dead body goes first (1..256)
     bool  wetDrips = true;          // Lara drips after leaving the water

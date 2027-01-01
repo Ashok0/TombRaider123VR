@@ -1,5 +1,6 @@
 #include "BulletDecals.h"
 #include "BulletDecalMath.h"
+#include "Footprints.h"
 #include "BloodStore.h"
 #include "GameDll.h"
 #include "Config.h"
@@ -77,11 +78,22 @@ constexpr BloodBuild bloodBuilds[]={
 // mov [rsp+8],rbx (TR1/2) / push rbx; sub rsp,30h (TR3).
 constexpr uint8_t kBloodPrologues[][6]={{0x48,0x89,0x5c,0x24,0x08,0},{0x40,0x53,0x48,0x83,0xec,0x30}};
 constexpr size_t kBloodSteal[]={5,6};
+// TR3's own prints: small, and gone in seconds. Lara's are replaced in snow; on
+// mud, sand and the rest they stay. AddFootprint(ITEM_INFO*), FootPrint[32].
+struct PrintBuild { uint32_t stamp,addFootprint,prints; };
+constexpr PrintBuild printBuilds[]={
+    {0x6A4B490D,0x3C270,0x4823C0}, // tomb3 PDB
+    {0x6A4B7C37,0x3C380,0x485300}, // tomb3 gold
+    {0x6AA1568D,0x3C490,0x4870A0}, // tomb3 October retail
+};
+constexpr uint8_t kPrintPrologue[]={0x48,0x89,0x4C,0x24,0x08,0x53,0x55,0x56,0x57};
+constexpr size_t kPrintSteal=5,kPrintActive=84;
 constexpr size_t kRoomStride=0xA8,kRoomFlags=0x66;
 constexpr int kCapacity=256;
 constexpr int16_t kNoHeight=-32512;
 constexpr uint32_t kItemPos=88;   // ITEM_INFO::pos (PHD_3DPOS), x/y/z int32
 
+#include "SnowMap.inl"
 struct GameVector { int32_t x,y,z;int16_t room,box; };
 struct Pending { Vec3 pulled,source;int16_t room; };
 
@@ -102,6 +114,11 @@ Splash g_pools[16];int g_poolCount=0;
 DecalRing<kCapacity> g_blood;int g_bloodCursor=0;
 bool g_loggedBlood=false;
 BloodStore g_store;
+// Shoe prints in snow. Their clock stops with the game.
+hook::InlineHook g_printHook;
+PrintTrail g_prints;FootStep g_feet[2];
+double g_printClock=0,g_printTime=0;bool g_feetDrawn=false,g_loggedPrint=false;
+uint64_t g_printsShown=0;     // when the mod last drew prints, or would have
 // Stains and bullet holes read with a save, until the level they belong to is on screen.
 struct Loaded { bool waiting=false;uint64_t rooms=0;std::vector<StainRecord> stains; } g_loaded;
 uint64_t g_bloodSettled=0;      // doors and blocks may still be moving into place until then
@@ -149,6 +166,8 @@ int64_t __cdecl Detour_BloodSplat(int32_t x,int32_t y,int32_t z,int64_t speed,in
     return g_bloodHook.Original<Fn_BloodSplat>()(x,y,z,speed,direction,room);
 }
 
+uint64_t RoomArray() { return *reinterpret_cast<const uint64_t*>(g_base+g_dll->room); }
+int RoomCount() { return *reinterpret_cast<const int16_t*>(g_base+g_dll->numberRooms); }
 bool Solid(Vec3 p,int16_t room,int16_t* outRoom=nullptr) {
     const int32_t x=int32_t(std::lround(p.x)),y=int32_t(std::lround(p.y)),z=int32_t(std::lround(p.z));
     int16_t r=room;
@@ -162,13 +181,53 @@ bool Solid(Vec3 p,int16_t room,int16_t* outRoom=nullptr) {
     return false;
 }
 
+void ClearPrints() { g_prints.Clear();for(auto& f:g_feet) f={}; }
+// TR3 and later mark each floor sector with what it is made of: 1 is snow.
+bool MarkedSnow(Vec3 p,int16_t room) {
+    int16_t r=room;
+    const auto* floor=static_cast<const uint8_t*>(reinterpret_cast<Fn_Floor>(g_base+g_dll->getFloor)(
+        int32_t(std::lround(p.x)),int32_t(std::lround(p.y))-8,int32_t(std::lround(p.z)),&r));
+    return floor && *reinterpret_cast<const uint16_t*>(floor+2)==1;
+}
+// TR1 and TR2 mark nothing; SnowMap.inl has their snow, from the floor textures.
+const SnowLevel* g_snowLevel=nullptr;
+void FindSnowLevel(uint64_t rooms) {
+    g_snowLevel=nullptr;
+    if(!rooms || g_dll->module[4]==L'3' || InTitle()) return;
+    const int count=RoomCount();uint32_t total=0;
+    for(int i=0;i<count;++i) {
+        const auto* r=reinterpret_cast<const uint8_t*>(rooms+uint64_t(i)*kRoomStride);
+        const uint32_t v[4]={*reinterpret_cast<const uint32_t*>(r+40),*reinterpret_cast<const uint32_t*>(r+48),
+            uint32_t(*reinterpret_cast<const int16_t*>(r+60)),uint32_t(*reinterpret_cast<const int16_t*>(r+62))};
+        uint32_t h=2166136261u;for(uint32_t x:v) h=(h^x)*16777619u;
+        total+=h;
+    }
+    for(const auto& l:kSnowLevels) if(l.signature==total && l.rooms==count) g_snowLevel=&l;
+    LogF("footprints: %d rooms, signature %08x: %s",count,total,g_snowLevel ? "a level with snow" : "no snow here");
+}
+bool MappedSnow(Vec3 p) {
+    if(!g_snowLevel || p.x<0 || p.z<0) return false;
+    return SnowAt(kSnowTiles+g_snowLevel->first,g_snowLevel->count,kSnowMasks,p);
+}
+bool Snowy(Vec3 p,int16_t room) { return g_dll->module[4]==L'3' ? MarkedSnow(p,room) : MappedSnow(p); }
+const PrintBuild* g_printBuild=nullptr;
+using Fn_AddFootprint=void (__cdecl*)(uint8_t*);
+void __cdecl Detour_AddFootprint(uint8_t* item) {
+    g_printHook.Original<Fn_AddFootprint>()(item);
+    if(!g_printBuild || !item || GetTickCount64()-g_printsShown>1000 ||
+       item!=*reinterpret_cast<uint8_t**>(g_base+g_dll->laraItem)) return;
+    const auto* at=reinterpret_cast<const int32_t*>(item+kItemPos);
+    if(!Snowy({float(at[0]),float(at[1]),float(at[2])},*reinterpret_cast<const int16_t*>(item+28))) return;
+    for(int i=0;i<32;++i) {
+        auto& active=*reinterpret_cast<int16_t*>(g_base+g_printBuild->prints+i*88+kPrintActive);
+        if(active==0x200) active=0; // the one just made
+    }
+}
 void ClearBlood() {
     g_blood.Clear();g_splashCount=g_poolCount=0;
     for(auto& b:g_bled) b={};
 }
 
-uint64_t RoomArray() { return *reinterpret_cast<const uint64_t*>(g_base+g_dll->room); }
-int RoomCount() { return *reinterpret_cast<const int16_t*>(g_base+g_dll->numberRooms); }
 bool OpenStore() {
     wchar_t path[MAX_PATH]{};HMODULE self=nullptr;
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -193,13 +252,13 @@ void RestoreBlood(uint64_t rooms) {
 }
 
 void Unbind() {
-    g_hook.Remove();g_bloodHook.Remove();ClearBlood();g_loaded={};g_build=nullptr;g_dll=nullptr;g_base=0;
+    g_hook.Remove();g_bloodHook.Remove();g_printHook.Remove();ClearPrints();ClearBlood();g_loaded={};g_build=nullptr;g_dll=nullptr;g_base=0;
     g_pendingCount=0;g_decals.Clear();g_sourceValid=false;
 }
 
 bool BindHook() {
     const auto* dll=GameDllBound();const uint64_t base=GameDllBase();
-    const bool want=Cfg().enabled && (Cfg().bulletHoles || Cfg().bloodStains) && dll && base &&
+    const bool want=Cfg().enabled && (Cfg().bulletHoles || Cfg().bloodStains || Cfg().snowFootprintSeconds>0) && dll && base &&
         dll->getFloor && dll->getHeight && dll->laraItem && dll->room && dll->w2vMatrix;
     if(g_dll && (!want || dll!=g_dll || base!=g_base)) Unbind();
     if(!want) return false;
@@ -233,6 +292,10 @@ bool BindHook() {
     const bool bloodReady=blood && g_bloodHook.Install(reinterpret_cast<void*>(base+blood->doBloodSplat),
         reinterpret_cast<void*>(&Detour_BloodSplat),kBloodSteal[kind],kBloodPrologues[kind],kBloodSteal[kind],"BloodStains");
     Log(bloodReady ? "blood: stain hook ready" : "blood: unsupported game build; blood leaves no stains");
+    g_printBuild=nullptr;
+    for(const auto& b:printBuilds) if(b.stamp==dll->timestamp) g_printBuild=&b;
+    if(g_printBuild && !(Cfg().snowFootprintSeconds>0 && g_printHook.Install(reinterpret_cast<void*>(base+g_printBuild->addFootprint),
+        reinterpret_cast<void*>(&Detour_AddFootprint),kPrintSteal,kPrintPrologue,sizeof(kPrintPrologue),"SnowFootprints"))) g_printBuild=nullptr;
     return true;
 }
 
@@ -262,6 +325,40 @@ bool Flooded(int16_t room) {
     const auto* rooms=*reinterpret_cast<const uint8_t* const*>(g_base+g_dll->room);
     const int count=*reinterpret_cast<const int16_t*>(g_base+g_dll->numberRooms);
     return !rooms || room<0 || room>=count || (rooms[size_t(room)*kRoomStride+kRoomFlags]&1);
+}
+extern bool failed;
+// Where Lara's feet come down in snow, as she is drawn.
+void ProcessPrints() {
+    const float seconds=Cfg().snowFootprintSeconds;
+    const double now=double(GetTickCount64())*.001;
+    g_printClock+=std::clamp(now-g_printTime,0.,.1);g_printTime=now;
+    if(seconds<=0) { ClearPrints();return; }
+    if(!failed) g_printsShown=GetTickCount64();
+    g_prints.Expire(g_printClock,seconds);
+    FootPose feet[2];bool drawn=false;
+    if(!LaraFeet(feet,drawn)) { for(auto& f:g_feet) f.Interrupt();return; }
+    if(drawn!=g_feetDrawn) { g_feetDrawn=drawn;for(auto& f:g_feet) f.Interrupt(); }
+    const auto* item=*reinterpret_cast<uint8_t**>(g_base+g_dll->laraItem);
+    const int16_t start=*reinterpret_cast<const int16_t*>(item+28);
+    const float units=LiveWorldUnitsPerMetre();
+    for(int i=0;i<2;++i) {
+        const Vec3 ankle{feet[i].ankle[0],feet[i].ankle[1],feet[i].ankle[2]};
+        Vec3 toe{feet[i].toe[0],0,feet[i].toe[2]};
+        Surface s{};
+        // Too high for a step, or pointing straight down: in the air.
+        if(!Finite(ankle) || !Normalize(toe) || !LocateAlong(ankle+Vec3{0,-32,0},{0,1,0},192,[&](Vec3 q){ return Solid(q,start); },s)) {
+            g_feet[i].Update(ankle,{0,0,1},1000,g_printClock,units);continue;
+        }
+        if(!g_feet[i].Update(ankle,toe,s.point.y-ankle.y,g_printClock,units)) continue;
+        int16_t room=start;Print p;
+        if(Solid(s.point+s.normal*8.f,start,&room) || Flooded(room) || !MakePrint(s,toe,i==0,room,g_printClock,p) ||
+           !Snowy(p.surface.point,room)) continue;
+        g_prints.Add(p);
+        if(!g_loggedPrint) {
+            g_loggedPrint=true;
+            LogF("footprints: first print at (%.0f,%.0f,%.0f) room %d, %s feet",s.point.x,s.point.y,s.point.z,int(room),drawn ? "tracked" : "animated");
+        }
+    }
 }
 bool AddBlood(Vec3 from,Vec3 dir,float range,int16_t start,float radius,Stain stain) {
     Surface s{};
@@ -391,6 +488,28 @@ bool Create() {
         // Blood (seed = 10*stain + 0..1) multiplies the surface, so it is as
         // dark as its surroundings. On floors it must stay off the feet and
         // bodies resting on it, so it ends just above the surface.
+        // A boot print in snow (seed 40..50, see PrintSeed): a shallow dent with
+        // tread bars, lit from one side, and a rim pushed up around it. The blend
+        // is 2*source*surface, so 0.5 leaves the snow alone.
+        " if(vSeed>=40.0){\n"
+        "  float q=(vSeed-40.0)*6.5,turn=floor(q)*6.2832/64.0,fade=clamp((q-floor(q)-0.01)/0.98,0.0,1.0);\n"
+        "  if(above>24.0)discard;\n"
+        "  float soft=0.10+0.14*(1.0-fade),h[3];float fine=1.0-smoothstep(1.5,5.0,length(dFdx(P))+length(dFdy(P)));\n"
+        "  for(int i=0;i<3;++i){\n"
+        "   vec2 p=uv+vec2(i==1?0.05:0.0,i==2?0.035:0.0);float Y=p.y/0.8,X=p.x*0.88;\n"
+        "   float cap=sqrt(max(0.0,1.0-Y*Y*Y*Y*Y*Y));\n"
+        "   float w=cap*(0.30+0.13*smoothstep(-0.25,0.45,Y)-0.07*exp(-(Y+0.22)*(Y+0.22)*22.0));\n"
+        "   float e=min(w-abs(X+0.05*Y-0.02),(1.0-abs(Y))*0.8);\n"
+        "   float dent=smoothstep(-soft*0.5,soft,e);\n"
+        "   float arch=smoothstep(0.0,0.07,abs(Y+0.24)-0.06);\n"
+        "   float bars=smoothstep(-0.35,0.35,sin(Y*27.0+(Y<-0.24?1.2:0.0)));\n"
+        "   float rim=smoothstep(-0.20,-0.03,e)*(1.0-smoothstep(-0.03,0.05,e))*(1.0-smoothstep(0.94,1.05,abs(Y)));\n"
+        "   h[i]=-dent*(0.45+0.55*arch)*(1.0-0.35*bars*fine*fade)+0.22*rim;\n"
+        "  }\n"
+        "  vec2 g=vec2(h[1]-h[0],h[2]-h[0]);float lit=clamp(dot(g,vec2(cos(turn),sin(turn)))*-1.1,-0.38,0.15);\n"
+        "  float shade=min(h[0],0.0)*0.30+max(h[0],0.0)*0.10;\n"
+        "  vec3 f=vec3(1.0)+(vec3(shade)*vec3(1.12,1.0,0.80)+vec3(lit))*fade;\n"
+        "  color=vec4(clamp(f*0.5,0.0,1.0),1.0);return;}\n"
         " if(vSeed>=10.0){\n"
         "  float kind=floor(vSeed*0.1),s=(vSeed-kind*10.0)*97.0,a=atan(uv.y,uv.x),al=0.0;\n"
         "  if(kind>1.5&&above>24.0)discard;\n"
@@ -575,6 +694,23 @@ int BuildVertices(const Affine& view,const int16_t* list,int count,bool blood) {
     }
     return n;
 }
+int BuildPrints(const Affine& view,const int16_t* list,int count) {
+    int n=0;
+    for(int i=0;i<int(g_prints.items.size());++i) {
+        const Print& p=g_prints.items[size_t(i)];
+        const float strength=g_prints.Strength(i,g_printClock,Cfg().snowFootprintSeconds);
+        if(strength<=0 || !RoomDrawn(p.room,list,count)) continue;
+        Vertex tmpl{};
+        const Vec3 c=ToView(view,p.surface.point),u=ToViewDir(view,p.u),v=ToViewDir(view,p.v);
+        Vec3 nrm=ToViewDir(view,p.surface.normal);Normalize(nrm);
+        if(c.z>2*std::max(kThickness,Length(v))) continue; // wholly behind the eye
+        tmpl.cx=c.x;tmpl.cy=c.y;tmpl.cz=c.z;tmpl.ux=u.x;tmpl.uy=u.y;tmpl.uz=u.z;
+        tmpl.vx=v.x;tmpl.vy=v.y;tmpl.vz=v.z;tmpl.nx=nrm.x;tmpl.ny=nrm.y;tmpl.nz=nrm.z;
+        tmpl.seed=PrintSeed(p,strength);
+        n+=BackFaces(c,u,v,nrm*kThickness,tmpl,g_vertices+n);
+    }
+    return n;
+}
 bool Submit(int n,const mat4& projection,const float viewport[4]) {
     mat4 inverse{};
     if(!n || !Invert(projection.m,inverse.m)) return false;
@@ -588,6 +724,10 @@ bool Submit(int n,const mat4& projection,const float viewport[4]) {
 // Blood first, darkening what is there; bullet holes on top of it.
 int DrawDecals(const Affine& view,const int16_t* list,int count,const mat4& projection,const float viewport[4]) {
     int drawn=0;
+    if(const int n=BuildPrints(view,list,count)) {
+        glBlendFunc(GL_DST_COLOR,GL_SRC_COLOR);
+        if(Submit(n,projection,viewport)) drawn+=n;
+    }
     for(const bool blood:{true,false}) {
         const int n=BuildVertices(view,list,count,blood);
         if(!n) continue;
@@ -599,7 +739,7 @@ int DrawDecals(const Affine& view,const int16_t* list,int count,const mat4& proj
 
 unsigned g_lensDraws=0;
 void Draw() {
-    if(!g_decals.count && !g_blood.count) return;
+    if(!g_decals.count && !g_blood.count && g_prints.items.empty()) return;
     Affine world{};
     if(!SceneCameraView(world) &&
        !SceneViewFromW2V(reinterpret_cast<const int32_t*>(g_base+g_dll->w2vMatrix),world)) return;
@@ -659,7 +799,7 @@ void BulletDecalsPresent(bool videoOnScreen) {
     if(!BindHook()) return;
     // A new level (or a reloaded one) reallocates the room array.
     const uint64_t rooms=*reinterpret_cast<const uint64_t*>(g_base+g_dll->room);
-    if(rooms!=g_roomArray || InTitle()) { g_roomArray=rooms;g_decals.Clear();ClearBlood();g_pendingCount=0; }
+    if(rooms!=g_roomArray || InTitle()) { g_roomArray=rooms;g_decals.Clear();ClearPrints();FindSnowLevel(InTitle() ? 0 : rooms);ClearBlood();g_pendingCount=0; }
     if(!rooms) return;
     RestoreBlood(rooms);
     ProcessPending();
@@ -669,6 +809,7 @@ void BulletDecalsPresent(bool videoOnScreen) {
     if(!Cfg().duplicateDraws || !Cfg().perEyeView || Cfg().perEyeProjection!=1 ||
        !VR().active() || !VR().poseValid() || !Stereo().valid() ||
        InInventory() || InTitle() || videoOnScreen) return;
+    ProcessPrints();
     Draw();
 }
 
@@ -713,7 +854,7 @@ void BloodStainsLoaded(const uint8_t* data,int available) {
     using namespace bulletdecals;
     if(!(Cfg().bloodStains || Cfg().bulletHoles) || !g_dll) return;
     // With nothing on record this still clears what was there before the load.
-    ClearBlood();g_decals.Clear();g_pendingCount=0;
+    ClearBlood();ClearPrints();g_decals.Clear();g_pendingCount=0;
     g_loaded={};g_loaded.waiting=true;g_loaded.rooms=RoomArray();
     const auto* entry=OpenStore() ? g_store.Find(data,available) : nullptr;
     if(entry) g_loaded.stains=entry->stains;

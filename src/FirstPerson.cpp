@@ -2968,6 +2968,7 @@ void UpdateLandingIKState(bool nativeLanding) {
     g_bodyLanding=nativeLanding;
 }
 
+struct { FootPose pose[2]{};uint64_t tick=0; } g_drawnFeet;
 bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     using namespace motiongun;
     const bool cannedLanding=NativeLandingAnimation(item);
@@ -3437,6 +3438,11 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     for(int i=0;i<count;++i) {
         const int joint=mapping ? mapping[i] : i;
         if(joint>=0 && joint<15) WriteRows(Multiply(correction[joint],ReadRows(joints+i*12)),joints+i*12);
+    }
+    if(mainBody) for(int foot=0;foot<2;++foot) {
+        const Frame& ankle=posed[foot ? 6 : 3];const Vec at=Add(ankle.origin,cameraOffset);
+        g_drawnFeet.pose[foot]={{at.x,at.y,at.z},{ankle.basis.r[0][2],ankle.basis.r[1][2],ankle.basis.r[2][2]}};
+        g_drawnFeet.tick=GetTickCount64();
     }
     if(!grip && !animatedSidearms) for(int hand=0;hand<2;++hand) {
         PublishConnectedWeaponReach(item,hand,reachReference[hand],cameraOffset);
@@ -6740,6 +6746,23 @@ bool FirstPersonWristCentre(float out[3]) {
 }
 // Where a new bullet hole sits relative to the last traced shot's eye, gaze
 // and drawn muzzle (aim diagnostics; first 60 holes).
+bool LaraFeet(FootPose out[2],bool& drawn) {
+    using namespace motiongun;
+    if(!g_boundDll || !g_boundBase || g_boundDll!=GameDllBound() || g_boundBase!=GameDllBase()) return false;
+    auto* item=*Ptr<uint8_t*>(g_boundDll->laraItem);
+    if(!item || LaraWaterStatus()!=0 || (BoundGame()!=1 && *Ptr<int16_t>(g_boundDll->lara+40)>=0)) return false;
+    drawn=GetTickCount64()-g_drawnFeet.tick<100;
+    for(int foot=0;foot<2;++foot) {
+        if(drawn) { out[foot]=g_drawnFeet.pose[foot];continue; }
+        const int joint=foot ? 6 : 3;
+        const int frac=std::clamp(*Ptr<int32_t>(g_boundDll->frameFrac),0,256);
+        const auto* prev=reinterpret_cast<const int32_t*>(item+off::item_joints_prev+joint*off::joint_stride);
+        const auto* cur=reinterpret_cast<const int32_t*>(item+off::item_joints_cur+joint*off::joint_stride);
+        const Vec at=NativeJointPoint(item,joint),toe{float(Lerp(prev[2],cur[2],frac)),float(Lerp(prev[6],cur[6],frac)),float(Lerp(prev[10],cur[10],frac))};
+        out[foot]={{at.x,at.y,at.z},{toe.x,toe.y,toe.z}};
+    }
+    return true;
+}
 void FirstPersonAimCheckHole(const float point[3]) {
     using namespace motiongun;
     static int logged=0;

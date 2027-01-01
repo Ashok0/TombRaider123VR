@@ -46,6 +46,9 @@ BulletHoleLimit=64
 ; the oldest goes first.
 BloodStains=1
 BloodStainLimit=128
+; Lara leaves shoe prints in snow. They fade away slowly, over this many seconds
+; (up to 600); 0 turns them off.
+SnowFootprintSeconds=90
 ; Defeated enemies stay where they fell. Ones that explode, crumble or dissolve
 ; still do. Past EnemyBodyLimit (1-256) the longest-dead body goes first.
 KeepEnemyBodies=1
