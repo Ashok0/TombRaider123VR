@@ -35,7 +35,7 @@ hook::InlineHook g_hDrawLaraHD;
 // DrawLaraHD takes one pointer in rcx. We only need the scope, not the
 // argument, but the signature has to match the call or the stack is wrong on
 // the way back through the trampoline.
-typedef void (__fastcall* Fn_DrawLaraHD)(void*);
+typedef int (__fastcall* Fn_DrawLaraHD)(void*);
 
 const GameDllLayout* g_boundDll   = nullptr;
 uint64_t             g_boundBase  = 0;
@@ -271,18 +271,21 @@ float RotDet(const Joint& M) {
 
 // --- the hook ---------------------------------------------------------------
 
-void __fastcall Detour_DrawLaraHD(void* item) {
+// DrawLara draws the Classic body when this returns zero, so the game's own
+// answer has to come back unchanged.
+int __fastcall Detour_DrawLaraHD(void* item) {
     g_inLara         = true;
     g_scopeLatched   = false;
     g_scopeDraws     = 0;
     g_scopeJointsMin = 0;
     g_scopeJointsMax = 0;
-    FirstPersonDrawLara(item,reinterpret_cast<void*>(Base()+L().app),g_hDrawLaraHD.Original<Fn_DrawLaraHD>());
+    const int drawn=FirstPersonDrawLara(item,reinterpret_cast<void*>(Base()+L().app),g_hDrawLaraHD.Original<Fn_DrawLaraHD>());
     g_inLara = false;
 
     if (g_frameScopes < kMaxScopes)
         g_frameScopeJoints[g_frameScopes] = g_scopeJointsMax;
     ++g_frameScopes;
+    return drawn;
 }
 
 // All six supported DLL rows share these three complete push instructions.

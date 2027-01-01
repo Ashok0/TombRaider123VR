@@ -5,11 +5,11 @@
 #include <limits>
 
 namespace tr::firstperson {
-// The HD body solve supplies residual roomscale translation after the shared
-// eye fit. Classic has no second body solve: its render origin must include
-// all tracked displacement, including movement inside the collision deadzone.
-inline locomotion::Vec RenderFitFloor(bool remasteredGraphics,locomotion::Vec pendingFloor) {
-    return remasteredGraphics ? pendingFloor : locomotion::Vec{};
+// The body solve supplies residual roomscale translation after the shared eye
+// fit. Without the solver (Classic skeleton unavailable) the render origin must
+// include all tracked displacement, also movement inside the collision deadzone.
+inline locomotion::Vec RenderFitFloor(bool solvedBody,locomotion::Vec pendingFloor) {
+    return solvedBody ? pendingFloor : locomotion::Vec{};
 }
 
 // Feed translated copies to the native render-origin calculation. The same

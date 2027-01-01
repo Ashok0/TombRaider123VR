@@ -38,8 +38,27 @@ inline constexpr Model models[]={
 struct Scope { motiongun::Vec eyepiece,objective; float radius; };
 inline constexpr Scope mp5Scope{{58.913f,38.622f,80.253f},{63.539f,115.658f,92.104f},4.65f};
 
-inline const Model* Find(int game,int weapon,int hand) {
-    for(const auto& m:models) if(m.game==game && m.weapon==weapon && m.hand==hand) return &m;
+// The same weapons as Classic graphics draw them: rigid meshes already in wrist
+// space, so no inverse bind applies. Muzzle face and barrel line measured from
+// the level files, where every playable level of a game has the same meshes
+// (tools/verify_classic_skeleton.py re-measures them). "axis" is not unit length.
+inline constexpr Model classicModels[]={
+    {1,2,0,"autos", {18.5f,146,66},{17.5f,140.25f,27.5f}},
+    {1,2,1,"autos", {-20,146,65},{-17.75f,140.25f,27}},
+    {1,5,1,"M16",     {-2.5f,321.5f,95.5f},{0,63.5f,10.5f}},
+    {1,6,1,"grenade", {-5,156,58},{0,114.5f,24}},
+    {1,7,1,"harpoon", {-5.5f,249.5f,71},{0,257,50.5f}},
+    {2,2,1,"deagle",  {-10,148.5f,55},{-7,140.5f,23}},
+    {2,5,1,"MP5",     {-5,228,85.5f},{0,95,17}},
+    {2,6,1,"rocket",  {-3.5f,96,63},{.5f,154.5f,28.5f}},
+    {2,7,1,"grenade", {-5,160,59},{0,118.5f,25}},
+    {2,8,1,"harpoon", {-5.5f,249.5f,71},{0,257,50.5f}},
+};
+// Its sight is a square tube; the radius is the circle inside it.
+inline constexpr Scope classicMp5Scope{{-5.5f,15.5f,93.5f},{-5.5f,110.5f,110.5f},7};
+
+inline const Model* Find(int game,int weapon,int hand,bool classic=false) {
+    for(const auto& m:classic ? classicModels : models) if(m.game==game && m.weapon==weapon && m.hand==hand) return &m;
     return nullptr;
 }
 } // namespace tr::heavyweapon

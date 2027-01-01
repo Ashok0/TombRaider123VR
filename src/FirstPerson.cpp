@@ -1631,16 +1631,23 @@ bool RemasteredBodyRendering() {
     return (AppFlag(drva::app_off::cfg_flags)&1)!=0;
 }
 
+struct ClassicMeshDll;
+const ClassicMeshDll* g_classicMeshDll=nullptr; // ClassicSkeleton.inl; set only while its calls are redirected
+// Either renderer whose Lara is posed by the full body solver.
+bool SolvedBodyRendering() {
+    return RemasteredBodyRendering() || (g_classicMeshDll && g_boundDll && g_boundBase);
+}
+
 void TurnBodyToHead(uint8_t* item, float dt) {
-    // Classic does not run the HD body solver. Its last facing is stale
+    // Without the body solver (no Classic mesh calls) its last facing is stale
     // after a graphics switch and must never override live headset turning.
-    const bool remastered=RemasteredBodyRendering();
-    if(!remastered) g_bodyFollower.Reset();
+    const bool solvedBody=SolvedBodyRendering();
+    if(!solvedBody) g_bodyFollower.Reset();
     if (!Cfg().firstPersonBodyFollowsHead || !CanWalk(item))
         return;
     using namespace locomotion;
     auto& pos = *reinterpret_cast<PHD_3DPOS*>(item + off::item_pos);
-    if(remastered && Cfg().firstPersonFullBodyIK && g_bodyFollower.valid) { pos.y_rot=Angle(g_bodyFollower.WorldYaw(g_heading.base)); return; }
+    if(solvedBody && Cfg().firstPersonFullBodyIK && g_bodyFollower.valid) { pos.y_rot=Angle(g_bodyFollower.WorldYaw(g_heading.base)); return; }
     const float delta = Wrap(g_heading.World(VR().HeadYawRadians()) - Radians(pos.y_rot));
     const float dead = std::clamp(Cfg().firstPersonBodyDeadzoneDegrees, 0.0f, 90.0f) * Pi / 180;
     const float move = std::copysign(std::max(0.0f, std::fabs(delta) - dead), delta);
@@ -1902,7 +1909,7 @@ const char* ControllerTrackingBlockedReason() {
         return "motion-targeting-unavailable";
     if (!Cfg().positionalTracking || !Cfg().firstPersonHeadTranslation)
         return "head-translation-disabled";
-    if (!(AppFlag(drva::app_off::cfg_flags) & 1))
+    if (!SolvedBodyRendering())
         return "classic-graphics";
     const auto* item = *Ptr<uint8_t*>(g_boundDll->laraItem);
     if (!item || item != g_headingItem) return "Lara-item-changed";
@@ -1985,6 +1992,8 @@ struct CrouchWeaponScope {
     ~CrouchWeaponScope() { Finish(); }
 };
 
+void EndClassicLara();
+bool g_classicDrawScope=false; // inside the eye view's own DrawLara
 void __cdecl Detour_CrouchDraw(uint8_t* item) {
     const auto original=g_hCrouchDraw.Original<void (__cdecl*)(uint8_t*)>();
     if (DrawingNativeShadow() || !g_active || !g_scenePoseValid || !g_boundDll || !g_boundBase ||
@@ -1995,7 +2004,10 @@ void __cdecl Detour_CrouchDraw(uint8_t* item) {
     // DrawLara's modern-camera proximity rejection runs before the hand hooks.
     // Clear only that render gate; preserve HD graphics and restore controls.
     SetAppFlagBits(drva::app_off::cfg_flags,2u,0);
+    g_classicDrawScope=true;
     original(item);
+    g_classicDrawScope=false;
+    EndClassicLara();
     SetAppFlagBits(drva::app_off::cfg_flags,2u,modern);
 }
 
@@ -2269,7 +2281,7 @@ bool UnarmedIKReadyForPass(bool shadow) {
         GameDllBound()!=g_boundDll || GameDllBase()!=g_boundBase ||
         (!shadow && DrawingNativeShadow()) || InteractionAligning() ||
         !Cfg().positionalTracking || !Cfg().firstPersonHeadTranslation ||
-        !(AppFlag(drva::app_off::cfg_flags)&1)) return false;
+        !SolvedBodyRendering()) return false;
     const auto* item=*Ptr<uint8_t*>(g_boundDll->laraItem);
     if (!item || item!=g_headingItem || LaraWaterStatus()!=0) return false;
     if(NativeLandingAnimation(item)) return false;
@@ -2465,6 +2477,7 @@ struct ClassicBodyDll { uint32_t timestamp,setItemMatrix,drawReturns[4]; };
 #include "ClassicBodyAddresses.inl"
 const ClassicBodyDll* g_classicBodyDll=nullptr;
 hook::InlineHook g_hClassicItemMatrix;
+void BeginClassicLara(uint8_t* item);
 // The native leaf also preserves R8 and XMM0-5. Optimized callers rely on
 // that stronger contract (S_DrawPickup keeps its object id in R8).
 extern "C" void ClassicItemMatrixBridge(const PHD_3DPOS*,const PHD_3DPOS*);
@@ -2479,8 +2492,11 @@ extern "C" void Detour_ClassicItemMatrix(const PHD_3DPOS* previous,const PHD_3DP
        laraDraw &&
        item && item==*Ptr<uint8_t*>(g_boundDll->laraItem) &&
        previous==reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos_prev) &&
-       current==reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos) &&
-       (BodyVisualOffsetApplies(item) || locomotion::Length(BodyMeshOffset(item))>0)) {
+       current==reinterpret_cast<const PHD_3DPOS*>(item+off::item_pos)) {
+        // The solver places the whole skeleton itself, exactly as in HD.
+        if(g_classicMeshDll && g_classicDrawScope) {
+            original(previous,current);BeginClassicLara(item);return;
+        }
         PHD_3DPOS renderPrevious{},renderCurrent{};
         const auto offset=(BodyVisualOffsetApplies(item) ? BodyRenderOffset() : locomotion::Vec{})+BodyMeshOffset(item);
         if(firstperson::ClassicBodyPositions(*previous,*current,offset,renderPrevious,renderCurrent)) {
@@ -2505,6 +2521,13 @@ bool InstallClassicBody(const GameDllLayout& d,uint64_t base) {
     return false;
 }
 
+// The Classic skeleton supplies plain native joints. It must never be read
+// through the skin mapping of whichever HD mesh was drawn last.
+bool g_classicSolve=false;
+bool g_solvedClassic=false; // renderer of the last eye-view body
+int IKBones(const uint8_t* geom) {
+    return g_classicSolve ? 0 : *reinterpret_cast<const int32_t*>(geom+28);
+}
 bool ReadIKBind(const uint8_t* obj,int count,int bones,const int32_t* mapping,
                 const float* poses,int joint,motiongun::Frame& bind) {
     int pivot=-1;
@@ -2567,7 +2590,7 @@ bool FitAirborneBodyPalette(uint8_t* item,float* joints,int count) {
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -2607,7 +2630,7 @@ void TraceArmGlance(uint8_t* item,const float* joints,int count,int pass) {
     if(object<0) return;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return;
@@ -2693,7 +2716,7 @@ bool PistolBodyArmPose(uint8_t* item,float* joints,int count,int pass,bool captu
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -2789,7 +2812,7 @@ bool FitAirborneVisualBody(uint8_t* item,float* joints,int count) {
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -2878,7 +2901,7 @@ bool FitNativeLandingBody(uint8_t* item,float* joints,int count) {
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -2977,7 +3000,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -3434,7 +3457,7 @@ bool ApplyArmIK(uint8_t* item, float* joints, int count, bool shadow=false) {
     if (object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if (bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -3709,7 +3732,7 @@ bool ApplyLadderTorsoClearance(uint8_t* item,float* joints,int count) {
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0 ? *reinterpret_cast<const int32_t* const*>(geom+48) : nullptr;
     const auto* poses=bones>0 ? *reinterpret_cast<const float* const*>(geom+72) : nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -3765,10 +3788,11 @@ bool ApplyLadderTorsoClearance(uint8_t* item,float* joints,int count) {
 // The corrected wrist palette is desired*inverseBind, so a mesh point p is
 // drawn at desired*(inverseBind*p): inverseBind*p is that point in tracked
 // wrist space, the frame BuildGunPose rebuilds for every shot.
-void CaptureHeavyWeaponAim(const uint8_t* item,const motiongun::Frame& inverseBind,int hand) {
+// Classic meshes are in wrist space already and pass an identity bind.
+void CaptureHeavyWeaponAim(const uint8_t* item,const motiongun::Frame& inverseBind,int hand,bool classic=false) {
     const int game=int(g_boundDll->module[4]-L'1'),weapon=CurrentMotionWeapon();
     auto& aim=g_heavyAim[hand];
-    const auto* model=heavyweapon::Find(game,weapon,hand);
+    const auto* model=heavyweapon::Find(game,weapon,hand,classic);
     if (!model) { aim.item=nullptr; return; }
     const auto origin=motiongun::Transform(inverseBind,model->front);
     auto direction=motiongun::Transform(inverseBind.basis,model->axis);
@@ -3799,7 +3823,7 @@ void CaptureHeavyWeaponAim(const uint8_t* item,const motiongun::Frame& inverseBi
              std::atan2(direction.z,direction.y)*57.2958f,std::atan2(direction.x,direction.y)*57.2958f);
     HeavyAimBinding binding{item,g_boundBase,game,weapon,level,origin,direction};
     if (game==2 && weapon==5 && hand==1) {
-        const auto& s=heavyweapon::mp5Scope;
+        const auto& s=classic ? heavyweapon::classicMp5Scope : heavyweapon::mp5Scope;
         const auto axis=motiongun::Transform(inverseBind.basis,motiongun::Sub(s.objective,s.eyepiece));
         const auto unit=motiongun::Transform(inverseBind.basis,model->axis); // |unit| = bind scale
         const float axisLength=std::sqrt(motiongun::Dot(axis,axis));
@@ -3814,6 +3838,14 @@ void CaptureHeavyWeaponAim(const uint8_t* item,const motiongun::Frame& inverseBi
     aim=binding;
 }
 
+// Shared by the HD palette and the Classic skeleton.
+bool SolveBodyPalette(uint8_t* item,float* joints,int count,bool solved) {
+    if(!solved) solved=ApplyFullBodyIK(item,joints,count);
+    if(!UnarmedIKReady()) for(auto& arm:g_jumpArms) arm.Reset();
+    if(!solved && (MotionReady() || UnarmedIKReady())) solved=ApplyArmIK(item,joints,count);
+    if(!solved) stabilization::OffsetBodyPalette(joints,count,BodyMeshOffset(item));
+    return solved;
+}
 void __cdecl Detour_GetJoints(uint8_t* item) {
     g_renderWrist=-1;
     g_bodySkinReady=false;
@@ -3844,6 +3876,9 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
         if (g_bodySkinScope && g_active && g_boundDll && g_boundBase &&
             g_boundDll->joints && item && item==*Ptr<uint8_t*>(g_boundDll->laraItem)) {
             const int object=*reinterpret_cast<const int16_t*>(item+off::item_object_number);
+            if(g_solvedClassic) { // shapes measured from the Classic model
+                g_solvedClassic=false;g_torsoSurface.Reset();
+            }
             if (object>=0) {
                 const uint8_t* geom=Ptr<uint8_t>(g_boundDll->objects)+
                     object*off::object_stride+off::object_geom;
@@ -3870,10 +3905,7 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
                     const int pass=g_boundDll->renderPass ? *Ptr<int32_t>(g_boundDll->renderPass) : 0;
                     if(g_pistolBodyScope) { g_pistolArmPose.valid=false;g_pistolArmSolveReady=false; }
                     bool solved=!NativeLandingAnimation(item) && g_pistolForearmScope && PistolBodyArmPose(item,g_bodyRenderPalette,count,pass,false);
-                    if(!solved) solved=ApplyFullBodyIK(item,g_bodyRenderPalette,count);
-                    if(!UnarmedIKReady()) for(auto& arm:g_jumpArms) arm.Reset();
-                    if(!solved && (MotionReady() || UnarmedIKReady())) solved=ApplyArmIK(item,g_bodyRenderPalette,count);
-                    if(!solved) stabilization::OffsetBodyPalette(g_bodyRenderPalette,count,BodyMeshOffset(item));
+                    solved=SolveBodyPalette(item,g_bodyRenderPalette,count,solved);
                     firstperson::StabilizeHiddenNeck(g_bodyRenderPalette,count,mapping,g_bodySkinMask);
                     if(solved) {
                         ++g_armIKSolved;
@@ -4031,6 +4063,7 @@ void __cdecl Detour_GetJoints(uint8_t* item) {
         Log("firstperson: HD hand follows tracked controller with sealed wrist skin");
     }
 }
+#include "ClassicSkeleton.inl"
 
 bool WeaponControlMode() {
     if (!g_boundDll || !g_boundBase || GameDllBound()!=g_boundDll ||
@@ -4043,7 +4076,7 @@ bool WeaponControlMode() {
 bool MotionTriggerMode() {
     if (!(Cfg().firstPersonMotionGuns && g_active && g_boundDll && g_boundBase &&
         GameDllBound()==g_boundDll && GameDllBase()==g_boundBase &&
-        (AppFlag(drva::app_off::cfg_flags)&1))) return false;
+        SolvedBodyRendering())) return false;
     if (!Cfg().positionalTracking || !Cfg().firstPersonHeadTranslation ||
         !g_hFireWeapon.installed() || !g_hGetTargetOnLOS.installed() ||
         !g_hAnimatePistols.installed()) return false;
@@ -5711,7 +5744,7 @@ void FitBodyToRenderedEye(const uint8_t* item,const PHD_3DPOS& pose,
     // placement instead. Recompute from the live eye/root every render: no
     // stale takeoff offset, accumulation between eyes, or physical recenter.
     if(airborne) floor={};
-    floor=firstperson::RenderFitFloor(RemasteredBodyRendering(),floor);
+    floor=firstperson::RenderFitFloor(SolvedBodyRendering(),floor);
     const float bodyYaw=Radians(prev.y_rot)+Wrap(Radians(pos.y_rot)-Radians(prev.y_rot))*(frac/256.f);
     const Vec eyeFromRoot{float(pose.x_pos-Lerp(prev.x_pos,pos.x_pos,frac)),
                           float(pose.z_pos-Lerp(prev.z_pos,pos.z_pos,frac))};
@@ -6052,6 +6085,7 @@ bool Install(const GameDllLayout& d, uint64_t base) {
             reinterpret_cast<void*>(base+d.drawLara),reinterpret_cast<void*>(&Detour_CrouchDraw),
             6,kCrouchDrawPrologue,sizeof(kCrouchDrawPrologue),"FirstPersonBodyDraw")) return false;
     if(!InstallClassicBody(d,base)) return false;
+    InstallClassicSkeleton(d,base);
     bool blockInstalled=false;
     if (d.module[4]==L'1')
         blockInstalled=g_hBlockCollision.Install(reinterpret_cast<void*>(base+d.movableBlockCollision),
@@ -6255,6 +6289,7 @@ void Remove() {
     g_hDrawHair.Remove();
     g_hDrawCreatureHD.Remove();
     g_hDrawInventoryItemHD.Remove();
+    RemoveClassicSkeleton();
     g_hClassicItemMatrix.Remove();g_classicBodyDll=nullptr;
     g_hCrouchDraw.Remove();
     g_crouchDrive=g_crouchBack=g_crouchGaitChange=false;g_crouchWeaponScope=nullptr;
@@ -6453,11 +6488,12 @@ bool FirstPersonInteractAction() { return g_handInteraction.action>=0; }
 unsigned FirstPersonHolsterGrips(bool left,bool right,bool leftValid,bool rightValid,bool allowed) {
     return UpdatePhysicalHolsterGrips(left,right,leftValid,rightValid,allowed,GetTickCount64());
 }
-void FirstPersonDrawLara(void* item,void* app,void (__fastcall* draw)(void*)) {
+int FirstPersonDrawLara(void* item,void* app,int (__fastcall* draw)(void*)) {
     HolsterRenderScope scope(static_cast<uint8_t*>(item),static_cast<uint8_t*>(app));
     g_bodyPaletteFresh=false;
-    draw(item);
+    const int drawn=draw(item);
     g_bodyPaletteFresh=false;
+    return drawn;
 }
 bool FirstPersonFlareTip(int32_t (&tip)[3]) {
     if(!FlareIKReady()) return false;

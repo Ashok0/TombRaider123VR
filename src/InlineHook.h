@@ -75,4 +75,24 @@ private:
     const char* m_name   = "?";
 };
 
+// Redirects one `call rel32` to a detour, leaving the called function and every
+// other caller untouched. Refuses to install unless the call goes to `target`.
+class CallPatch {
+public:
+    CallPatch() = default;
+    ~CallPatch() { Remove(); }
+    CallPatch(const CallPatch&) = delete;
+    CallPatch& operator=(const CallPatch&) = delete;
+
+    bool Install(void* call, void* target, void* detour, const char* name);
+    void Remove();
+    bool installed() const { return m_call != nullptr; }
+
+private:
+    void*       m_call   = nullptr;
+    void*       m_bridge = nullptr;   // near-stub: abs jmp to the detour
+    int32_t     m_saved  = 0;         // original rel32
+    const char* m_name   = "?";
+};
+
 } // namespace hook

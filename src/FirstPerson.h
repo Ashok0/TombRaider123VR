@@ -17,7 +17,7 @@ namespace tr { void FirstPersonFlareMotion(bool allowed); }
 
 namespace tr {
 unsigned FirstPersonHolsterGrips(bool left,bool right,bool leftValid,bool rightValid,bool allowed);
-void FirstPersonDrawLara(void* item,void* app,void (__fastcall* draw)(void*));
+int FirstPersonDrawLara(void* item,void* app,int (__fastcall* draw)(void*));
 bool FirstPersonPhysicalDuck(bool allowed=true,bool stand=false);
 // True while a real jump should hold Jump (first person, Lara able to jump).
 bool FirstPersonPhysicalJump(bool allowed);

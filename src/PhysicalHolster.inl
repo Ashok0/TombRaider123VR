@@ -52,7 +52,7 @@ bool HolsterCameraOffset(uint8_t* item,const float* joints,int count,motiongun::
     if(object<0) return false;
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0?*reinterpret_cast<const int32_t* const*>(geom+48):nullptr;
     const auto* poses=bones>0?*reinterpret_cast<const float* const*>(geom+72):nullptr;
     if(bones>0 && (bones!=count || !mapping || !poses)) return false;
@@ -65,7 +65,7 @@ void CaptureHolsterAnchors(uint8_t* item,const float* joints,int count,motiongun
     const int object=*reinterpret_cast<const int16_t*>(item+off::item_object_number);
     const auto* obj=Ptr<uint8_t>(g_boundDll->objects)+object*off::object_stride;
     const auto* geom=obj+off::object_geom;
-    const int bones=*reinterpret_cast<const int32_t*>(geom+28);
+    const int bones=IKBones(geom);
     const auto* mapping=bones>0?*reinterpret_cast<const int32_t* const*>(geom+48):nullptr;
     const auto* poses=bones>0?*reinterpret_cast<const float* const*>(geom+72):nullptr;
     // Canonical TRM holster coordinates: grips at the upper outside thighs;

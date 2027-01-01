@@ -25,7 +25,7 @@ Shader* Shaders() { static Shader s[202];return s; }
 bool FirstPersonBodyClearance(float*,uint64_t&) { return false; }
 #ifdef TR123_TORSO_TEST
 const float* FirstPersonNativeBodySkin() { return nullptr; }
-void FirstPersonDrawLara(void* item,void*,void (__fastcall* draw)(void*)) { draw(item); }
+int FirstPersonDrawLara(void* item,void*,int (__fastcall* draw)(void*)) { return draw(item); }
 int CurrentGame() { return 1; }
 int AppFlag(unsigned) { return 0; }
 bool FirstPersonShadowPass() { return false; }

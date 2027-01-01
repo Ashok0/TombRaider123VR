@@ -17,7 +17,7 @@ bool FirstPersonTorsoMeasureInfo(float*,uint64_t&,bool&) { return false; }
 bool FirstPersonTorsoBufferKnown(unsigned) { return false; }
 void FirstPersonTorsoMeasure(unsigned,const float*,const float*,unsigned) {}
 
-void FirstPersonDrawLara(void* item,void*,void (__fastcall* draw)(void*)) { draw(item); }
+int FirstPersonDrawLara(void* item,void*,int (__fastcall* draw)(void*)) { return draw(item); }
 // Fixtures predate the 10 cm / 80% shipped body fit; keep their original fit.
 inline Config LegacyFitConfig() { Config c; c.firstPersonBodyForwardCm=0; c.firstPersonArmLengthPercent=100; return c; }
 Config testConfig=LegacyFitConfig();

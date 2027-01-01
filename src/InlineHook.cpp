@@ -198,4 +198,40 @@ void InlineHook::Abandon() {
     m_installed=false;m_target=nullptr;m_trampoline=nullptr;m_bridge=nullptr;
 }
 
+bool CallPatch::Install(void* call, void* target, void* detour, const char* name) {
+    if (m_call || !call || !target || !detour) return false;
+    auto* site = static_cast<uint8_t*>(call);
+    int32_t rel = 0;
+    std::memcpy(&rel, site + 1, sizeof(rel));
+    if (site[0] != 0xE8 || site + 5 + rel != static_cast<uint8_t*>(target)) {
+        LogF("hook[%s]: %p is not the expected call. Wrong game build; not patching.", name, call);
+        return false;
+    }
+    auto* bridge = static_cast<uint8_t*>(AllocNear(call));
+    if (!bridge) {
+        LogF("hook[%s]: could not reserve a page within 2 GB of %p", name, call);
+        return false;
+    }
+    WriteAbsJmp(bridge, detour);
+    FlushInstructionCache(GetCurrentProcess(), bridge, kBlockSize);
+    const int64_t to = bridge - (site + 5);
+    const int32_t rel32 = static_cast<int32_t>(to);
+    if (to != rel32 || !WriteCode(site + 1, &rel32, sizeof(rel32))) {
+        LogF("hook[%s]: call at %p could not be redirected", name, call);
+        VirtualFree(bridge, 0, MEM_RELEASE);
+        return false;
+    }
+    m_call = call; m_bridge = bridge; m_saved = rel; m_name = name;
+    LogF("hook[%s]: call %p -> %p", name, call, detour);
+    return true;
+}
+
+void CallPatch::Remove() {
+    if (!m_call) return;
+    WriteCode(static_cast<uint8_t*>(m_call) + 1, &m_saved, sizeof(m_saved));
+    VirtualFree(m_bridge, 0, MEM_RELEASE);
+    m_call = m_bridge = nullptr;
+    LogF("hook[%s]: removed", m_name);
+}
+
 } // namespace hook

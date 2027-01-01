@@ -187,6 +187,7 @@
     <ClInclude Include="src\GunHaptics.h" />
     <ClInclude Include="src\Hooks.h" />
     <ClInclude Include="src\InlineHook.h" />
+    <ClInclude Include="src\ClassicSkeleton.inl" />
     <ClInclude Include="src\Log.h" />
     <ClInclude Include="src\PortalCull.h" />
     <ClInclude Include="src\PortalGeom.h" />

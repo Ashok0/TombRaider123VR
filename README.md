@@ -24,8 +24,8 @@ TR4-6 are covered by the companion
 ## Features
 
 Unless a bullet says otherwise, features apply to all three games, and
-controller-driven arms, weapons and interactions need first person with
-Remastered graphics. Every INI setting named here is under `[VR]` in
+controller-driven arms, weapons and interactions need first person, in either
+graphics mode unless a bullet names one. Every INI setting named here is under `[VR]` in
 `TombRaiderVR.ini`.
 
 ### Stereo rendering and presentation
@@ -56,7 +56,9 @@ Remastered graphics. Every INI setting named here is under `[VR]` in
   lands and tilts her head, and slides along her face instead of through it
   (`BangPhysics`, 0-200%).
 - **Classic or Remastered graphics.** Y + RT toggles them in gameplay and in the
-  title ring. First person works in both.
+  title ring. First person works in both. Classic Lara uses the same body solver
+  as the Remastered model: tracked arms, hands and guns, body follow, leaning,
+  crouching, jumps, body size, hidden head and physical holsters.
 - **Colour scheme.** Dark (default) or Brighter presentation, switchable live in
   VR Options.
 - **Bullet holes.** Shots that hit walls, floors or ceilings leave a dark,
@@ -972,9 +974,19 @@ Classic first-person Lara follows live headset turning instead of reusing a stal
 Remastered body-follow pose. Its draw origin also receives the rendered-body
 offset, keeping the visible mesh centered after walking around the play space.
 The correction applies to Lara's rendering; collision movement, other objects and
-native shadows retain their own transforms. It does not add the Remastered
-full-body IK solver to the Classic mesh. Switching graphics does not change the
+native shadows retain their own transforms. Switching graphics does not change the
 Dark/Brighter color setting in VR Options.
+
+The Classic skeleton also goes through the full-body solver
+(`src\ClassicSkeleton.inl`). `DrawLara`'s 15 joint matrices are turned into the
+same palette the Remastered model uses, solved, and each rigid part, holster and
+back gun is drawn with the result. The two-handed guns, the automatic pistols and
+the Desert Eagle fire along their Classic barrels, measured from the level files.
+The shotgun's slide does not move because the Classic gun is one mesh. If the
+skeleton cannot be read, the native pose is kept; `classic body:` in the log says
+which pose is used. `tests\build_classic_skeleton_tests.cmd` plays the same poses in both
+graphics modes and compares them; `tools\verify_classic_skeleton.py` checks the
+addresses and barrel lines.
 
 #### Jump direction after physical turns (2026-10-31)
 
