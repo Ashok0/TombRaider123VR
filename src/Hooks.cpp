@@ -105,6 +105,8 @@
 #include "Sky.h"
 #include "FirstPerson.h"
 #include "BulletDecals.h"
+#include "EnemyBodies.h"
+#include "BloodSaves.h"
 #include "RifleScope.h"
 #include "WetDrips.h"
 #include "WaterEffects.h"
@@ -1689,6 +1691,8 @@ void __cdecl Detour_ogl_present() {
     }
 
     // World decals go in before the eye halves are marked and submitted.
+    EnemyBodiesUpdate();
+    BloodSavesUpdate();
     BulletDecalsPresent(FmvActive()); // also into the MP5 scope lens
     RifleScopePresent();
     WetDripsPresent(FmvActive());
@@ -1789,6 +1793,8 @@ void RemoveHooks() {
     BoneSkinShutdown();
     EnhancedEffectsShutdown();
     BulletDecalsShutdown();
+    EnemyBodiesShutdown();
+    BloodSavesShutdown();
     RifleScopeShutdown();
     WetDripsShutdown();
     WaterShutdown();

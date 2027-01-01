@@ -17,6 +17,10 @@ struct Config {
     bool  enhancedEffects  = true; // Stock-texture fire, glow, particle and bubble enhancement.
     bool  bulletHoles      = true; // Decals where Lara's shots hit room geometry.
     int   bulletHoleLimit  = 64;   // 1..256, oldest replaced first
+    bool  bloodStains = true;     // blood marks floors and walls and stays
+    int   bloodStainLimit = 128;  // oldest stain is replaced first (1..256)
+    bool  keepEnemyBodies = true; // defeated enemies stay where they fell
+    int   enemyBodyLimit = 32;    // longest-dead body goes first (1..256)
     bool  wetDrips = true;          // Lara drips after leaving the water
     float wetDripSeconds = 30.f;    // how long until she is dry
     float wetDripAmount = 1.f;      // drip rate multiplier, 0..4

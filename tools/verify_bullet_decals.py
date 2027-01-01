@@ -18,6 +18,7 @@ root = Path(__file__).resolve().parents[1]
 game = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(
     r'C:/Program Files (x86)/Steam/steamapps/common/Tomb Raider I-III Remastered')
 src = (root / 'src/BulletDecals.cpp').read_text()
+src = src[:src.index('struct BloodBuild')] # those rows: verify_enemy_bodies.py
 rows = [tuple(int(v, 16) for v in re.findall(r'0x[0-9A-F]+', line))
         for line in src.splitlines() if line.strip().startswith('{0x6')]
 assert len(rows) == 9, rows

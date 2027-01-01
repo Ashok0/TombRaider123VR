@@ -1,5 +1,8 @@
 // cl /nologo /std:c++17 /EHsc /I..\src bullet_decal_tests.cpp && bullet_decal_tests
+#define NOMINMAX
+#define _CRT_SECURE_NO_WARNINGS
 #include "BulletDecalMath.h"
+#include "BloodStore.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -104,6 +107,101 @@ int main() {
         ring.RemoveAt(0);Check(ring.count==1,"remove shrinks");
         d.seed=10;ring.Add(d,2);Check(ring.count==2,"add after remove fills");
         ring.Clear();Check(ring.count==0,"clear empties");
+    }
+    {   // Blood: one ray carries on along the shot, the others fall.
+        const Vec3 forward{1,0,0};
+        for(int k=0;k<50;++k) {
+            auto rnd=[&](int i){ return float((k*37+i*53)%101)/100.f; };
+            const BloodRay on=BloodSpray(0,forward,rnd);
+            Check(Near(Length(on.dir),1,.001f) && on.dir.x>.75f,"blood carries on along the shot");
+            for(int r=1;r<kBloodRays;++r) { const BloodRay drop=BloodSpray(r,forward,rnd);Check(Near(Length(drop.dir),1,.001f) && drop.dir.y>.7f && drop.dir.x>-.3f,"drops fall"); }
+        }
+        // From a hit 600 above the floor and 700 short of the wall.
+        const Vec3 at{3396,-600,2000};auto half=[](int){ return .5f; };
+        BloodRay ray=BloodSpray(0,forward,half);
+        Check(LocateAlong(at,ray.dir,ray.range,solid,s) && Near(s.point.x,4096,2) && s.normal.x<-.9f,"stain on the wall behind");
+        ray=BloodSpray(1,forward,half);
+        Check(LocateAlong(at,ray.dir,ray.range,solid,s) && Near(s.point.y,0,2) && s.normal.y<-.9f,"stain on the floor below");
+        Check(!LocateAlong(Vec3{500,-600,2000},forward,1100,solid,s),"a wall out of reach stays clean");
+    }
+    {   // Blood on blood enlarges the stain instead of adding one.
+        DecalRing<8> ring;Surface f{{0,0,0},{0,-1,0}};Decal d=MakeDecal(f,40,0,7);d.stain=kFloorStain;ring.Add(d,8);
+        Check(JoinStain(ring,Surface{{10,2,5},{0,-1,0}},30) && ring.count==1 && ring.items[0].size>1,"close drop joins");
+        Check(!JoinStain(ring,Surface{{90,0,0},{0,-1,0}},30),"far drop does not");
+        Check(!JoinStain(ring,Surface{{5,0,0},{1,0,0}},30),"another surface does not");
+        Check(!JoinStain(ring,Surface{{5,-200,0},{0,-1,0}},30),"another storey does not");
+        for(int i=0;i<200;++i) JoinStain(ring,f,30);
+        Check(ring.items[0].size<=1.8f,"growth is limited");
+        Check(PoolSpread(0)>.2f && PoolSpread(0)<.3f && PoolSpread(4000)>PoolSpread(1000) && Near(PoolSpread(12000),1,.001f) && Near(PoolSpread(1u<<30),1,.001f),"a pool spreads to full size and stops");
+    }
+    // Blood that outlives a save and load.
+    {
+        wchar_t temp[MAX_PATH]{};GetTempPathW(MAX_PATH,temp);
+        const std::wstring file=std::wstring(temp)+L"blood_store_test_"+std::to_wstring(GetCurrentProcessId());
+        DeleteFileW(file.c_str());
+        auto size=[&] { FILE* f=_wfopen(file.c_str(),L"rb");if(!f) return -1L;std::fseek(f,0,SEEK_END);const long n=std::ftell(f);std::fclose(f);return n; };
+        DecalRing<8> ring;const uint64_t now=1000000;
+        for(int i=0;i<6;++i) {       // limit 4: the first two are gone
+            Decal d=MakeDecal({{float(i*100),0,50},{0,-1,0}},30,int16_t(i),uint32_t(i+1));
+            d.stain=uint8_t(1+i%3);d.size=1.25f;d.born=now-i*1000;ring.Add(d,4);
+        }
+        auto packed=PackStains(ring,4,now);
+        Check(packed.size()==4 && packed[0].room==2 && packed[3].room==5 && packed[3].age==5000,"stains: packed oldest first");
+        std::vector<uint8_t> save(0x6800);for(size_t i=0;i<save.size();++i) save[i]=uint8_t(i*7+i/251);
+        {
+            BloodStore a;a.Open(file);
+            Check(a.Find(save.data(),0x6800)==nullptr,"store: nothing on record at first");
+            Check(a.Put(save.data(),5000,{}) && a.size()==0 && size()==-1,"store: a save without stains writes nothing");
+            Check(a.Put(save.data(),5000,packed) && a.Find(save.data(),0x6800),"store: found in the same session");
+        }
+        BloodStore b;b.Open(file);
+        for(size_t i=5000;i<save.size();++i) save[i]=0xEE;      // what follows the level state does not matter
+        const auto* e=b.Find(save.data(),0x6800);
+        Check(e && e->stains.size()==4 && !std::memcmp(e->stains.data(),packed.data(),4*sizeof(StainRecord)),"store: found after a restart");
+        Check(!b.Find(save.data(),4999),"store: not past the end of the buffer");
+        DecalRing<8> back;UnpackStains(e->stains,64,4,now+500,back);
+        bool same=back.count==4;
+        for(int i=0;i<4 && same;++i) {
+            const auto r=packed[i];const auto& d=back.items[i];
+            same=d.room==r.room && d.stain==r.stain && d.seed==r.seed && d.size==1.25f && d.born==now+500-r.age && Length(d.u-r.u)==0 && Length(d.v-r.v)==0 && Length(d.surface.point-r.point)==0;
+        }
+        Check(same,"stains: back exactly as they were");
+        UnpackStains(e->stains,4,4,now,back);Check(back.count==2,"stains: a room that does not exist is skipped");
+        auto bad=packed;bad[0].point.x=NAN;bad[1].stain=9;bad[2].u={};UnpackStains(bad,64,4,now,back);Check(back.count==1,"stains: nonsense is skipped");
+        {   // Bullet holes share the list, and each kind goes back to its own.
+            DecalRing<256> holes,stains;
+            for(int i=0;i<256;++i) {
+                holes.Add(MakeDecal({{float(i),-50,0},{0,0,1}},18,int16_t(i%64),uint32_t(i)),256);
+                Decal d=MakeDecal({{float(i),0,0},{0,-1,0}},40,int16_t(i%64),uint32_t(i));d.stain=kFloorStain;d.born=now;stains.Add(d,256);
+            }
+            auto all=PackStains(holes,256,now);const auto blood=PackStains(stains,256,now);all.insert(all.end(),blood.begin(),blood.end());
+            std::vector<uint8_t> other(4000,3);BloodStore c;c.Open(file+L"h");
+            Check(all.size()==512 && c.Put(other.data(),4000,all),"holes: stored with the blood");
+            BloodStore d;d.Open(file+L"h");const auto* both=d.Find(other.data(),4000);
+            Check(both && both->stains.size()==512,"holes: the most of both fit");
+            DecalRing<256> h,s2;
+            if(both) { UnpackStains(both->stains,64,256,now,h,true);UnpackStains(both->stains,64,256,now,s2); }
+            bool right=h.count==256 && s2.count==256;
+            for(int i=0;right && i<256;++i) right=h.items[i].stain==kHole && s2.items[i].stain==kFloorStain && h.items[i].size==1 && h.items[i].seed==uint32_t(i) &&
+                Length(h.items[i].u-holes.items[i].u)==0 && Length(h.items[i].surface.point-holes.items[i].surface.point)==0 && h.items[i].room==i%64;
+            Check(right,"holes: back exactly, apart from the blood");
+            DeleteFileW((file+L"h").c_str());
+        }
+        save[100]^=1;Check(!b.Find(save.data(),0x6800),"store: another save has none");
+        Check(b.Put(save.data(),6000,{packed[0]}) && b.Find(save.data(),0x6800)->stains.size()==1,"store: a second save");save[100]^=1;
+        Check(b.Find(save.data(),0x6800)->stains.size()==4,"store: the first save keeps its own");
+        Check(b.Put(save.data(),5000,{packed[1]}) && b.size()==2,"store: saving the same state again replaces");
+        {   BloodStore c;c.Open(file);Check(c.size()==2 && c.Find(save.data(),0x6800)->stains.size()==1,"store: the replacement is what a restart finds"); }
+        // Cut short, as by a crash while writing.
+        {   FILE* f=_wfopen(file.c_str(),L"ab");std::fwrite("TBS1abc",1,7,f);std::fclose(f);const long cut=size();
+            BloodStore c;c.Open(file);Check(c.size()==2 && size()<cut,"store: a damaged end is dropped, the rest kept");
+            save[7]=1;Check(c.Put(save.data(),5000,packed),"store: and it can be added to");BloodStore d;d.Open(file);Check(d.size()==3,"store: and read again"); }
+        {   BloodStore c;c.Open(file);
+            for(int i=0;i<1100;++i) { save[9]=uint8_t(i);save[10]=uint8_t(i>>8);save[11]=1;c.Put(save.data(),5000,{packed[0]}); }
+            Check(c.size()<=1024 && c.size()>=768 && c.Find(save.data(),0x6800),"store: the oldest saves make room for new ones");
+            BloodStore d;d.Open(file);Check(d.size()==c.size(),"store: and the file follows"); }
+        {   BloodStore c;c.Open(L"Z:\\no such folder\\x");Check(!c.Put(save.data(),5000,packed),"store: a file that cannot be written is reported"); }
+        DeleteFileW(file.c_str());
     }
     std::printf("%s: %d/%d bullet decal checks\n",failures ? "FAIL" : "PASS",checks-failures,checks);
     return failures ? 1 : 0;

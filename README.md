@@ -66,6 +66,10 @@ graphics mode unless a bullet names one. Every INI setting named here is under `
   third person. Holes show through the MP5 scope. The oldest go first past
   `BulletHoleLimit` (default 64), and a hole disappears if its surface moves
   (`BulletHoles`).
+- **Bodies and blood stay.** Defeated enemies stay where they fell
+  (`KeepEnemyBodies`, up to `EnemyBodyLimit`, default 32). Blood marks the floor
+  and walls where it lands, and a pool spreads under enemies that bled
+  (`BloodStains`, up to `BloodStainLimit`, default 128).
 - **Wet Lara.** After a swim, Lara stays wet and drips from wherever she was
   submerged, drying over `WetDripSeconds` (default 30). Her skin and clothes
   have a wet sheen while she dries. The sheen's brightest highlights are softened
@@ -541,7 +545,21 @@ dark, chipped bullet hole, in first or third person. Each hole is painted onto t
 surface the game actually draws, using the scene depth, so it lies flat on brick and
 stone instead of floating in front. Holes stay until `BulletHoleLimit` (default 64)
 is reached, then the oldest goes. A hole disappears if its surface moves, for example a
-door that opens, and all holes clear on a level change. `BulletHoles=0` turns them off.
+door that opens, and all holes clear on a level change. Like the blood below, they
+come back with a save. `BulletHoles=0` turns them off.
+
+**Bodies and blood.** Defeated enemies stay where they fell. TR1 already keeps its bodies. TR2 and TR3 remove only the ones a level marks for
+clean-up; those now stay too. Enemies that explode still do. Once more than
+`EnemyBodyLimit` marked bodies are down, the longest-dead goes when out of view. `KeepEnemyBodies=0` restores the original behaviour.
+
+Blood from a hit carries on along the shot and drips below it, and stays as a stain on the
+wall or floor it reaches, lit like its surroundings. A pool spreads under an enemy that
+bled. Repeated hits on one spot enlarge a stain instead of adding more; past
+`BloodStainLimit` (default 128) the oldest goes. Nothing is left under water, and stains clear
+on a level change. They and the bullet holes come back with a save: their positions go in `TombRaiderVR.blood`, next to
+the mod, filed under a fingerprint of the level state inside the save, so the game's save files are
+not changed. It covers the last 1,024 saves and is safe to delete (the stains and holes are then gone; the saves
+are not). `BloodStains=0` turns them off.
 
 **Running auto-jump distance.** Holding Jump during a running jump now keeps
 the native run-up and takes off on the last supported stride before the drop.
@@ -959,6 +977,10 @@ about every decorative reflective surface.
 | `FirstPersonShotgunPump` | `1` | Two-handed shotgun: pump with the left controller before each shot. |
 | `BulletHoles` | `1` | Bullet holes where Lara's shots hit walls, floors and ceilings, in first or third person. |
 | `BulletHoleLimit` | `64` | How many bullet holes stay (1-256); the oldest goes first. |
+| `BloodStains` | `1` | Blood stays on floors and walls, with a pool under enemies that bled. |
+| `BloodStainLimit` | `128` | How many stains stay (1-256); the oldest goes first. |
+| `KeepEnemyBodies` | `1` | Defeated enemies stay where they fell. |
+| `EnemyBodyLimit` | `32` | How many bodies are kept (1-256); the longest-dead goes first. |
 | `HeadRelativeAudio` | `1` | Sounds pan and fade from the headset's position and facing instead of the game camera. |
 
 Defaults apply to new INIs and missing keys; existing explicit values remain in

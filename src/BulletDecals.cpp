@@ -1,5 +1,6 @@
 #include "BulletDecals.h"
 #include "BulletDecalMath.h"
+#include "BloodStore.h"
 #include "GameDll.h"
 #include "Config.h"
 #include "Engine.h"
@@ -14,6 +15,8 @@
 #include "RifleScope.h"
 #include <intrin.h>
 #include <cstring>
+#include <algorithm>
+#include <initializer_list>
 
 // Bullet holes, ported from the TR4-5 mod. The placement maths
 // (BulletDecalMath.h) and the deferred renderer are the same; what differs is
@@ -55,6 +58,26 @@ constexpr uint8_t kRicochetPrologue12[]={0x48,0x89,0x5c,0x24,0x08};
 constexpr uint8_t kRicochetPrologue3[]={0x48,0x89,0x5c,0x24,0x18};
 constexpr uint8_t kCeilingPrologue12[]={0x40,0x53,0x55,0x56,0x41,0x57};
 constexpr uint8_t kCeilingPrologue3[]={0x40,0x53,0x55,0x56,0x57,0x41,0x54,0x41,0x55};
+
+// DoBloodSplat(x,y,z,speed,direction,room): every spray of blood goes through
+// it. The particles it makes never touch the world, so the stains are placed
+// here, by following the spray to the surfaces around it.
+struct BloodBuild { uint32_t stamp,doBloodSplat; };
+constexpr BloodBuild bloodBuilds[]={
+    {0x6A4B48FF,0x13AF0}, // tomb1 PDB
+    {0x6A4B4915,0x1DBD0}, // tomb2 PDB
+    {0x6A4B490D,0x36930}, // tomb3 PDB
+    {0x6A4B7C28,0x13B20}, // tomb1 gold
+    {0x6A4B7C3F,0x1DC00}, // tomb2 gold
+    {0x6A4B7C37,0x36A30}, // tomb3 gold
+    {0x6AA1567E,0x13D80}, // tomb1 October retail
+    {0x6AA15696,0x1D730}, // tomb2 October retail
+    {0x6AA1568D,0x36B40}, // tomb3 October retail
+};
+// mov [rsp+8],rbx (TR1/2) / push rbx; sub rsp,30h (TR3).
+constexpr uint8_t kBloodPrologues[][6]={{0x48,0x89,0x5c,0x24,0x08,0},{0x40,0x53,0x48,0x83,0xec,0x30}};
+constexpr size_t kBloodSteal[]={5,6};
+constexpr size_t kRoomStride=0xA8,kRoomFlags=0x66;
 constexpr int kCapacity=256;
 constexpr int16_t kNoHeight=-32512;
 constexpr uint32_t kItemPos=88;   // ITEM_INFO::pos (PHD_3DPOS), x/y/z int32
@@ -71,6 +94,17 @@ Pending g_pending[24];int g_pendingCount=0;
 Vec3 g_source{};uint64_t g_sourceTick=0;bool g_sourceValid=false;
 DecalRing<kCapacity> g_decals;
 uint32_t g_seed=1;int g_validateCursor=0;
+hook::InlineHook g_bloodHook;
+struct Splash { Vec3 at,forward;int16_t room;uint64_t tick; };
+Splash g_splashes[32];int g_splashCount=0;      // waiting to be traced
+Splash g_bled[32];int g_bledNext=0;             // recent, for pools under bodies
+Splash g_pools[16];int g_poolCount=0;
+DecalRing<kCapacity> g_blood;int g_bloodCursor=0;
+bool g_loggedBlood=false;
+BloodStore g_store;
+// Stains and bullet holes read with a save, until the level they belong to is on screen.
+struct Loaded { bool waiting=false;uint64_t rooms=0;std::vector<StainRecord> stains; } g_loaded;
+uint64_t g_bloodSettled=0;      // doors and blocks may still be moving into place until then
 bool g_loggedFirst=false,g_loggedDraw=false;
 
 // One signature for both: Richochet reads only the first argument and
@@ -83,7 +117,7 @@ void __cdecl Detour_Ricochet(GameVector* pos,int64_t a,int64_t b,int64_t c) {
     const uint64_t caller=reinterpret_cast<uint64_t>(_ReturnAddress());
     g_hook.Original<Fn_Ricochet>()(pos,a,b,c);
     if(!pos || !g_build || caller-g_base!=g_build->wallReturn) return;
-    if(g_pendingCount>=int(sizeof(g_pending)/sizeof(g_pending[0]))) return;
+    if(!Cfg().bulletHoles || g_pendingCount>=int(sizeof(g_pending)/sizeof(g_pending[0]))) return;
     Pending p;p.pulled={float(pos->x),float(pos->y),float(pos->z)};p.room=pos->room;
     if(g_sourceValid && GetTickCount64()-g_sourceTick<250) p.source=g_source;
     else {
@@ -95,6 +129,24 @@ void __cdecl Detour_Ricochet(GameVector* pos,int64_t a,int64_t b,int64_t c) {
         p.source={float(xyz[0]),float(xyz[1]-650),float(xyz[2])};
     }
     g_pending[g_pendingCount++]=p;
+}
+
+using Fn_BloodSplat=int64_t (__cdecl*)(int32_t,int32_t,int32_t,int64_t,int64_t,int64_t);
+int64_t __cdecl Detour_BloodSplat(int32_t x,int32_t y,int32_t z,int64_t speed,int64_t direction,int64_t room) {
+    if(Cfg().bloodStains && g_splashCount<int(sizeof(g_splashes)/sizeof(g_splashes[0]))) {
+        Splash s;s.at={float(x),float(y),float(z)};s.room=int16_t(room);s.tick=GetTickCount64();
+        // Lara's shot carries the blood on past the target. For anything else
+        // the game's own spray direction is all there is.
+        Vec3 shot=s.at-g_source;
+        if(g_sourceValid && s.tick-g_sourceTick<250 && Length(shot)>160 && Normalize(shot)) s.forward=shot;
+        else {
+            const float yaw=float(int16_t(direction))*(3.14159265f/32768.f);
+            s.forward={std::sin(yaw),0,std::cos(yaw)};
+        }
+        g_splashes[g_splashCount++]=s;
+        g_bled[g_bledNext]=s;g_bledNext=(g_bledNext+1)%int(sizeof(g_bled)/sizeof(g_bled[0]));
+    }
+    return g_bloodHook.Original<Fn_BloodSplat>()(x,y,z,speed,direction,room);
 }
 
 bool Solid(Vec3 p,int16_t room,int16_t* outRoom=nullptr) {
@@ -110,14 +162,44 @@ bool Solid(Vec3 p,int16_t room,int16_t* outRoom=nullptr) {
     return false;
 }
 
+void ClearBlood() {
+    g_blood.Clear();g_splashCount=g_poolCount=0;
+    for(auto& b:g_bled) b={};
+}
+
+uint64_t RoomArray() { return *reinterpret_cast<const uint64_t*>(g_base+g_dll->room); }
+int RoomCount() { return *reinterpret_cast<const int16_t*>(g_base+g_dll->numberRooms); }
+bool OpenStore() {
+    wchar_t path[MAX_PATH]{};HMODULE self=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<const wchar_t*>(&OpenStore),&self)) return false;
+    const DWORD n=GetModuleFileNameW(self,path,MAX_PATH);
+    if(!n || n>=MAX_PATH) return false;
+    std::wstring file(path);file.resize(file.find_last_of(L"\\/")+1);
+    g_store.Open(file+L"TombRaiderVR.blood");
+    return true;
+}
+// Once the loaded level is the one being shown, its stains and bullet holes go back.
+void RestoreBlood(uint64_t rooms) {
+    if(!g_loaded.waiting || !rooms || InTitle()) return;
+    g_loaded.waiting=false;
+    if(rooms!=g_loaded.rooms) { Log("blood: another level came up; the save's stains are dropped");return; }
+    const uint64_t now=GetTickCount64();
+    ClearBlood();
+    if(Cfg().bloodStains) UnpackStains(g_loaded.stains,RoomCount(),Cfg().bloodStainLimit,now,g_blood);
+    if(Cfg().bulletHoles) UnpackStains(g_loaded.stains,RoomCount(),Cfg().bulletHoleLimit,now,g_decals,true);
+    g_bloodSettled=now+2000;
+    if(g_blood.count || g_decals.count) LogF("blood: %d stains and %d bullet holes are back from the save",g_blood.count,g_decals.count);
+}
+
 void Unbind() {
-    g_hook.Remove();g_build=nullptr;g_dll=nullptr;g_base=0;
+    g_hook.Remove();g_bloodHook.Remove();ClearBlood();g_loaded={};g_build=nullptr;g_dll=nullptr;g_base=0;
     g_pendingCount=0;g_decals.Clear();g_sourceValid=false;
 }
 
 bool BindHook() {
     const auto* dll=GameDllBound();const uint64_t base=GameDllBase();
-    const bool want=Cfg().enabled && Cfg().bulletHoles && dll && base &&
+    const bool want=Cfg().enabled && (Cfg().bulletHoles || Cfg().bloodStains) && dll && base &&
         dll->getFloor && dll->getHeight && dll->laraItem && dll->room && dll->w2vMatrix;
     if(g_dll && (!want || dll!=g_dll || base!=g_base)) Unbind();
     if(!want) return false;
@@ -145,6 +227,12 @@ bool BindHook() {
     }
     g_roomArray=0;
     LogF("bulletholes: wall-impact hook ready in %S",dll->module);
+    const BloodBuild* blood=nullptr;
+    for(const auto& b:bloodBuilds) if(b.stamp==dll->timestamp) blood=&b;
+    const int kind=(dll->module[4]==L'3' ? 1 : 0);
+    const bool bloodReady=blood && g_bloodHook.Install(reinterpret_cast<void*>(base+blood->doBloodSplat),
+        reinterpret_cast<void*>(&Detour_BloodSplat),kBloodSteal[kind],kBloodPrologues[kind],kBloodSteal[kind],"BloodStains");
+    Log(bloodReady ? "blood: stain hook ready" : "blood: unsupported game build; blood leaves no stains");
     return true;
 }
 
@@ -169,9 +257,61 @@ void ProcessPending() {
     g_pendingCount=0;
 }
 
+float Random() { g_seed=g_seed*1664525u+1013904223u;return float((g_seed>>8)&0xffffu)/65535.f; }
+bool Flooded(int16_t room) {
+    const auto* rooms=*reinterpret_cast<const uint8_t* const*>(g_base+g_dll->room);
+    const int count=*reinterpret_cast<const int16_t*>(g_base+g_dll->numberRooms);
+    return !rooms || room<0 || room>=count || (rooms[size_t(room)*kRoomStride+kRoomFlags]&1);
+}
+bool AddBlood(Vec3 from,Vec3 dir,float range,int16_t start,float radius,Stain stain) {
+    Surface s{};
+    if(!LocateAlong(from,dir,range,[&](Vec3 q){ return Solid(q,start); },s)) return false;
+    int16_t room=start;
+    if(Solid(s.point+s.normal*8.f,start,&room) || Flooded(room)) return false;
+    if(stain==kPool ? s.normal.y>-.7f : JoinStain(g_blood,s,radius)) return false;
+    Random();
+    Decal d=MakeDecal(s,radius,room,g_seed>>8);
+    d.stain=stain==kPool ? kPool : s.normal.y<-.7f ? kFloorStain : kWallStain;
+    d.born=GetTickCount64();
+    g_blood.Add(d,Cfg().bloodStainLimit);
+    return true;
+}
+// Each hit sprays on to whatever is behind the target and drips below it. A
+// few per frame keeps a burst of automatic fire from costing a frame.
+void ProcessBlood() {
+    const float units=LiveWorldUnitsPerMetre();
+    const int splashes=std::min(g_splashCount,6);
+    for(int i=0;i<splashes;++i) {
+        const Splash& b=g_splashes[i];
+        int16_t room=b.room;
+        // A joint can sit inside geometry; its blood then starts nowhere.
+        if(Solid(b.at,b.room,&room) || Flooded(room)) continue;
+        for(int r=0;r<kBloodRays;++r) {
+            const BloodRay ray=BloodSpray(r,b.forward,[](int){ return Random(); });
+            const float radius=(r==0 ? .09f+.10f*Random() : .05f+.08f*Random())*units;
+            if(AddBlood(b.at,ray.dir,ray.range,room,std::clamp(radius,8.f,160.f),kFloorStain) && !g_loggedBlood) {
+                g_loggedBlood=true;
+                LogF("blood: first stain, from (%.0f,%.0f,%.0f) room %d",b.at.x,b.at.y,b.at.z,int(room));
+            }
+        }
+    }
+    g_splashCount-=splashes;
+    for(int i=0;i<g_splashCount;++i) g_splashes[i]=g_splashes[i+splashes];
+    for(int i=0;i<g_poolCount;++i)
+        AddBlood(g_pools[i].at+Vec3{0,-64,0},{0,1,0},640,g_pools[i].room,
+            std::clamp((.42f+.18f*Random())*units,32.f,400.f),kPool);
+    g_poolCount=0;
+    for(int n=0;n<4 && g_blood.count>0 && GetTickCount64()>=g_bloodSettled;++n) {
+        g_bloodCursor%=g_blood.count;
+        const auto& d=g_blood.items[g_bloodCursor];
+        if(!StillAttached(d.surface,[&](Vec3 q){ return Solid(q,d.room); })) g_blood.RemoveAt(g_bloodCursor);
+        else ++g_bloodCursor;
+    }
+}
+
 void Validate() {
     // A few per frame: opened doors, flipmaps and moved blocks drop holes.
-    for(int n=0;n<4 && g_decals.count>0;++n) {
+    for(int n=0;n<4 && g_decals.count>0 && GetTickCount64()>=g_bloodSettled;++n) {
         g_validateCursor%=g_decals.count;
         const auto& d=g_decals.items[g_validateCursor];
         if(!StillAttached(d.surface,[&](Vec3 q){ return Solid(q,d.room); })) g_decals.RemoveAt(g_validateCursor);
@@ -244,10 +384,32 @@ bool Create() {
         " vec3 sn=cross(dFdx(P),dFdy(P));float sl=length(sn);\n"
         " if(d>=1.0)discard;\n"
         " vec3 rel=P-vC;\n"
-        " if(abs(dot(rel,vN))>64.0)discard;\n"
+        " float above=dot(rel,vN);if(abs(above)>64.0)discard;\n"
         " if(sl>0.0 && abs(dot(sn/sl,vN))<0.5)discard;\n"
         " vec2 uv=vec2(dot(rel,vU)/dot(vU,vU),dot(rel,vV)/dot(vV,vV));\n"
         " float r=length(uv);if(r>1.0)discard;\n"
+        // Blood (seed = 10*stain + 0..1) multiplies the surface, so it is as
+        // dark as its surroundings. On floors it must stay off the feet and
+        // bodies resting on it, so it ends just above the surface.
+        " if(vSeed>=10.0){\n"
+        "  float kind=floor(vSeed*0.1),s=(vSeed-kind*10.0)*97.0,a=atan(uv.y,uv.x),al=0.0;\n"
+        "  if(kind>1.5&&above>24.0)discard;\n"
+        "  float low=kind>1.5?1.0-smoothstep(10.0,24.0,above):1.0;\n"
+        "  if(kind>2.5){\n"
+        "   float jag=0.10*sin(a*2.0+s)+0.06*sin(a*3.0+s*1.7)+0.03*sin(a*7.0+s*2.3);\n"
+        "   al=1.0-smoothstep(0.70,0.78,r*(1.0+jag));\n"
+        "  }else{\n"
+        "   float jag=0.20*sin(a*5.0+s)+0.13*sin(a*9.0+s*1.7)+0.08*sin(a*17.0+s*2.3);\n"
+        "   al=1.0-smoothstep(0.36,0.43,r*(1.0-jag));\n"
+        "   for(int i=0;i<8;++i){\n"
+        "    float f=float(i),t=6.2832*fract(sin(s+f*12.9898)*4375.85);\n"
+        "    float q=0.45+0.44*fract(sin(s*1.3+f*78.233)*1254.31),w=0.03+0.07*fract(sin(s*2.1+f*37.7)*963.17);\n"
+        "    al=max(al,1.0-smoothstep(w*0.7,w,length(uv-q*vec2(cos(t),sin(t)))));\n"
+        "   }\n"
+        "  }\n"
+        "  al*=low*0.94;if(al<0.004)discard;\n"
+        "  vec3 tint=mix(vec3(0.46,0.035,0.03),vec3(0.27,0.018,0.016),1.0-smoothstep(0.1,0.7,r));\n"
+        "  color=vec4(mix(vec3(1.0),tint,al),1.0);return;}\n"
         " float a=atan(uv.y,uv.x),s=vSeed*97.0;\n"
         " float jag=0.10*sin(a*5.0+s)+0.06*sin(a*11.0+s*1.7)+0.04*sin(a*23.0+s*2.3);\n"
         " float rr=r*(1.0-jag);\n"
@@ -392,19 +554,23 @@ int BackFaces(Vec3 c,Vec3 u,Vec3 v,Vec3 n,const Vertex& tmpl,Vertex* out) {
     }
     return count;
 }
-// Every stored hole in a drawn room, as decal boxes in the given view space.
-int BuildVertices(const Affine& view,const int16_t* list,int count) {
+// Every stored hole (or blood stain) in a drawn room, as decal boxes in the
+// given view space.
+int BuildVertices(const Affine& view,const int16_t* list,int count,bool blood) {
     int n=0;
-    for(int i=0;i<g_decals.count;++i) {
-        const auto& d=g_decals.items[i];
+    const auto& ring=blood ? g_blood : g_decals;
+    const uint64_t now=GetTickCount64();
+    for(int i=0;i<ring.count;++i) {
+        const auto& d=ring.items[i];
         if(!RoomDrawn(d.room,list,count)) continue;
         Vertex tmpl{};
-        const Vec3 c=ToView(view,d.surface.point),u=ToViewDir(view,d.u),v=ToViewDir(view,d.v);
+        const float size=d.stain==kPool ? PoolSpread(now-d.born) : d.size;
+        const Vec3 c=ToView(view,d.surface.point),u=ToViewDir(view,d.u*size),v=ToViewDir(view,d.v*size);
         Vec3 nrm=ToViewDir(view,d.surface.normal);Normalize(nrm);
-        if(c.z>2*kThickness) continue; // wholly behind the eye
+        if(c.z>2*std::max(kThickness,Length(u))) continue; // wholly behind the eye
         tmpl.cx=c.x;tmpl.cy=c.y;tmpl.cz=c.z;tmpl.ux=u.x;tmpl.uy=u.y;tmpl.uz=u.z;
         tmpl.vx=v.x;tmpl.vy=v.y;tmpl.vz=v.z;tmpl.nx=nrm.x;tmpl.ny=nrm.y;tmpl.nz=nrm.z;
-        tmpl.seed=float(d.seed%1000u)*.001f;
+        tmpl.seed=float(d.stain)*10.f+float(d.seed%1000u)*.001f;
         n+=BackFaces(c,u,v,nrm*kThickness,tmpl,g_vertices+n);
     }
     return n;
@@ -419,9 +585,21 @@ bool Submit(int n,const mat4& projection,const float viewport[4]) {
     return true;
 }
 
+// Blood first, darkening what is there; bullet holes on top of it.
+int DrawDecals(const Affine& view,const int16_t* list,int count,const mat4& projection,const float viewport[4]) {
+    int drawn=0;
+    for(const bool blood:{true,false}) {
+        const int n=BuildVertices(view,list,count,blood);
+        if(!n) continue;
+        if(blood) glBlendFunc(GL_ZERO,GL_SRC_COLOR);else glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+        if(Submit(n,projection,viewport)) drawn+=n;
+    }
+    return drawn;
+}
+
 unsigned g_lensDraws=0;
 void Draw() {
-    if(!g_decals.count) return;
+    if(!g_decals.count && !g_blood.count) return;
     Affine world{};
     if(!SceneCameraView(world) &&
        !SceneViewFromW2V(reinterpret_cast<const int32_t*>(g_base+g_dll->w2vMatrix),world)) return;
@@ -448,7 +626,7 @@ void Draw() {
         gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER,lensFbo);glBindTexture(GL_TEXTURE_2D,g_lensDepth.tex);
         glViewport(0,0,lensSize,lensSize);glScissor(0,0,lensSize,lensSize);
         const float viewport[4]={0,0,float(lensSize),float(lensSize)};
-        if(Submit(BuildVertices(Mul(lensDelta,world),list,count),lensProjection,viewport) && ++g_lensDraws==1)
+        if(DrawDecals(Mul(lensDelta,world),list,count,lensProjection,viewport) && ++g_lensDraws==1)
             Log("bulletholes: drawn in the MP5 scope lens");
     }
     gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER,Stereo().fbo());glBindTexture(GL_TEXTURE_2D,g_eyesDepth.tex);
@@ -458,16 +636,14 @@ void Draw() {
     int drawn=0;
     for(int eye=0;eye<2;++eye) {
         const Eye e=eye ? Eye::Right : Eye::Left;
-        const int n=BuildVertices(Mul(VR().EyeView(e,headTranslation),world),list,count);
-        if(!n) continue;
         mat4 projection{};VR().EyeProjection(e,zn,zf,projection);
         Stereo().SetEyeViewport(eye);
         const float viewport[4]={eye*eyeW,0,eyeW,eyeH};
-        if(Submit(n,projection,viewport)) drawn+=n;
+        drawn+=DrawDecals(Mul(VR().EyeView(e,headTranslation),world),list,count,projection,viewport);
     }
     if(drawn && !g_loggedDraw) {
         g_loggedDraw=true;
-        LogF("bulletholes: first composite, %d hole(s), near/far %.1f/%.0f",g_decals.count,zn,zf);
+        LogF("bulletholes: first composite, %d hole(s), %d blood stain(s), near/far %.1f/%.0f",g_decals.count,g_blood.count,zn,zf);
     }
 }
 
@@ -483,10 +659,13 @@ void BulletDecalsPresent(bool videoOnScreen) {
     if(!BindHook()) return;
     // A new level (or a reloaded one) reallocates the room array.
     const uint64_t rooms=*reinterpret_cast<const uint64_t*>(g_base+g_dll->room);
-    if(rooms!=g_roomArray || InTitle()) { g_roomArray=rooms;g_decals.Clear();g_pendingCount=0; }
+    if(rooms!=g_roomArray || InTitle()) { g_roomArray=rooms;g_decals.Clear();ClearBlood();g_pendingCount=0; }
     if(!rooms) return;
+    RestoreBlood(rooms);
     ProcessPending();
     Validate();
+    if(Cfg().bloodStains) ProcessBlood();
+    else if(g_blood.count || g_splashCount) ClearBlood();
     if(!Cfg().duplicateDraws || !Cfg().perEyeView || Cfg().perEyeProjection!=1 ||
        !VR().active() || !VR().poseValid() || !Stereo().valid() ||
        InInventory() || InTitle() || videoOnScreen) return;
@@ -497,6 +676,48 @@ void BulletDecalsShutdown() {
     using namespace bulletdecals;
     if(wglGetCurrentContext() && gl::Loaded()) Delete();
     failed=false;Unbind();g_failedBase=0;
+}
+
+void BloodPoolUnderBody(int32_t x,int32_t y,int32_t z,int16_t room) {
+    using namespace bulletdecals;
+    if(!Cfg().bloodStains || !g_dll || g_poolCount>=int(sizeof(g_pools)/sizeof(g_pools[0]))) return;
+    const Vec3 at{float(x),float(y),float(z)};
+    const uint64_t now=GetTickCount64();
+    for(const auto& b:g_bled) {
+        // Robots and the like spark instead of bleeding, and get no pool.
+        if(!b.tick || now-b.tick>15000 || Length(b.at-at)>1400) continue;
+        g_pools[g_poolCount].at=at;g_pools[g_poolCount++].room=room;return;
+    }
+}
+
+void BloodStainsSaved(const uint8_t* data,int size) {
+    using namespace bulletdecals;
+    if(!(Cfg().bloodStains || Cfg().bulletHoles) || !g_dll) return;
+    // Stains from a level just left are not this level's.
+    std::vector<StainRecord> stains;
+    if(g_loaded.waiting) { if(g_loaded.rooms==RoomArray()) stains=g_loaded.stains; }
+    else if(g_roomArray==RoomArray()) {
+        const uint64_t now=GetTickCount64();
+        stains=PackStains(g_decals,Cfg().bulletHoleLimit,now);
+        const auto blood=PackStains(g_blood,Cfg().bloodStainLimit,now);
+        stains.insert(stains.end(),blood.begin(),blood.end());
+    }
+    const int count=int(stains.size());
+    const int holes=int(std::count_if(stains.begin(),stains.end(),[](const StainRecord& r) { return r.stain==kHole; }));
+    const bool ok=OpenStore() && g_store.Put(data,size,std::move(stains));
+    if(!ok) Log("blood: could not write TombRaiderVR.blood; this save will load without its stains and bullet holes");
+    else if(count) LogF("blood: %d stains and %d bullet holes kept with the save",count-holes,holes);
+}
+
+void BloodStainsLoaded(const uint8_t* data,int available) {
+    using namespace bulletdecals;
+    if(!(Cfg().bloodStains || Cfg().bulletHoles) || !g_dll) return;
+    // With nothing on record this still clears what was there before the load.
+    ClearBlood();g_decals.Clear();g_pendingCount=0;
+    g_loaded={};g_loaded.waiting=true;g_loaded.rooms=RoomArray();
+    const auto* entry=OpenStore() ? g_store.Find(data,available) : nullptr;
+    if(entry) g_loaded.stains=entry->stains;
+    LogF("blood: save loaded, %d stains and bullet holes on record",int(g_loaded.stains.size()));
 }
 
 } // namespace tr

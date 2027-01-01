@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 48497 bytes, 992 lines.
+// Source: TombRaiderVR.ini, 48909 bytes, 1001 lines.
 #pragma once
 
 namespace tr {
@@ -41,6 +41,15 @@ EnhancedEffects=1
 ; person. BulletHoleLimit (1-256) caps how many stay; the oldest goes first.
 BulletHoles=1
 BulletHoleLimit=64
+; Blood marks the floor and the walls where it lands and stays, and a pool
+; spreads under enemies that bled. BloodStainLimit (1-256) caps how many stay;
+; the oldest goes first.
+BloodStains=1
+BloodStainLimit=128
+; Defeated enemies stay where they fell. Ones that explode, crumble or dissolve
+; still do. Past EnemyBodyLimit (1-256) the longest-dead body goes first.
+KeepEnemyBodies=1
+EnemyBodyLimit=32
 ; After Lara leaves the water she stays wet and drips from wherever she was
 ; under water, drying over WetDripSeconds. WetDripAmount scales the drip rate
 ; (0 = no drips).
@@ -319,7 +328,8 @@ FlipSubmitV=0
 ; VR Options > Color Scheme: 0=Dark (original VR look), 1=Brighter.
 ; Brighter restores native sRGB rendering, as in the October 26 color fix.
 ; Takes effect on the next frame when changed in VR Options.
-VRBrighterColors=0
+)INI"
+           R"INI(VRBrighterColors=0
 
 ; --- per-eye rendering ------------------------------------------------------
 
@@ -328,8 +338,7 @@ VRBrighterColors=0
 ;   0 = uViewMatrix translation column. BROKEN: 38 of the engine's 125 vertex
 ;       shaders transform position as dot(uViewMatrix[i].xyz, p.xyz) -- rotation
 ;       ONLY, never reading the translation column. Invisible to them, so: no
-)INI"
-           R"INI(;       parallax, no depth, everything at infinity (reads oversized), and dead
+;       parallax, no depth, everything at infinity (reads oversized), and dead
 ;       IpdScale / WorldUnitsPerMetre keys.
 ;   1 = uModelMatrix translation column. ALSO BROKEN: skinned geometry goes
 ;       through uJoints[72*3], not uModelMatrix, so characters do not move with
@@ -623,13 +632,13 @@ AmmoHudWidthMetres=0.050
 ;     transform. A projection carrying shear s equals the same projection
 ;     without it applied to space pre-skewed by (s/scale)*z, so the skew
 ;     reproduces the placement whatever else has been done to the matrix.
-;     Adding the shear onto the eye frustum instead puts it on the far side of
+)INI"
+           R"INI(;     Adding the shear onto the eye frustum instead puts it on the far side of
 ;     the head transform, and the offset then swings with head orientation.
 ;   * It is converted ANGLE to ANGLE by dividing through the engine's own
 ;     m00/m11, not copied as a raw NDC value. The frustums differ: measured on
 ;     TR4-6, engine tanX 1.119 vs eye 1.108, but engine tanY 0.629 vs eye 1.197.
-)INI"
-           R"INI(;     Copying the NDC threw the vertical placement 1.9x too far, out into the
+;     Copying the NDC threw the vertical placement 1.9x too far, out into the
 ;     lens distortion. That was the fishbowl.
 ;
 ; 0 = do not re-apply it, for A/B.
@@ -928,7 +937,8 @@ DumpKey=0x78
 ; Same spring and chest-region defaults as the TR4/5 mod.
 ; DynamicBones=0 disables all physics. ChestStrength scales the visible bounce.
 ; DriveMode=1 responds to landings; 0 uses filtered torso acceleration.
-; Shader=1 moves the chest per vertex; 0 uses the whole-torso debug fallback.
+)INI"
+           R"INI(; Shader=1 moves the chest per vertex; 0 uses the whole-torso debug fallback.
 ; Apply=0 keeps measurements only. RegionDebug=30 shows the selected area.
 DynamicBones=1
 DynamicBonesTorsoJoint=7
@@ -941,8 +951,7 @@ DynamicBonesGravity=5400.0
 DynamicBonesDriveScale=1.0
 DynamicBonesDriveDeadzone=4000.0
 DynamicBonesDriveMode=1
-)INI"
-           R"INI(DynamicBonesAirGravity=1.0
+DynamicBonesAirGravity=1.0
 DynamicBonesLandImpulse=0.2
 DynamicBonesDriveSmoothing=0.25
 DynamicBonesDriveMax=20000.0

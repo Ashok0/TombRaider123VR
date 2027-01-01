@@ -28,15 +28,10 @@ inline bool Normalize(Vec3& a) {
 
 struct Surface { Vec3 point,normal; };
 
+// The first surface from `pulled` along the unit vector `dir`, within `range`.
 // Solid(Vec3) -> bool. World units; Y is down (TR convention).
 template<class Solid>
-bool LocateSurface(Vec3 pulled,Vec3 source,Solid solid,Surface& out) {
-    if(!Finite(pulled) || !Finite(source)) return false;
-    Vec3 dir=pulled-source;
-    const float length=Length(dir);
-    if(!Normalize(dir)) return false;
-    // The game's pull-back is length/32; allow for an estimated source.
-    const float range=std::clamp(length/31.f+96.f,48.f,2048.f);
+bool LocateAlong(Vec3 pulled,Vec3 dir,float range,Solid solid,Surface& out) {
     Vec3 open=pulled;
     if(solid(open)) {
         bool found=false;
@@ -92,6 +87,16 @@ bool LocateSurface(Vec3 pulled,Vec3 source,Solid solid,Surface& out) {
     return true;
 }
 
+template<class Solid>
+bool LocateSurface(Vec3 pulled,Vec3 source,Solid solid,Surface& out) {
+    if(!Finite(pulled) || !Finite(source)) return false;
+    Vec3 dir=pulled-source;
+    const float length=Length(dir);
+    if(!Normalize(dir)) return false;
+    // The game's pull-back is length/32; allow for an estimated source.
+    return LocateAlong(pulled,dir,std::clamp(length/31.f+96.f,48.f,2048.f),solid,out);
+}
+
 // A decal is still valid while solid geometry remains behind it and open
 // space in front (doors that open, flipmaps and moved blocks remove it).
 template<class Solid>
@@ -104,6 +109,10 @@ struct Decal {
     Vec3 u,v;       // in-plane half axes, world units
     int16_t room=-1;
     uint32_t seed=0;
+    // Blood only.
+    uint8_t stain=0;      // Stain
+    float size=1;         // times u/v: how much later blood has enlarged it
+    uint64_t born=0;      // ms; a pool spreads from here
 };
 
 // Orientation in the plane is varied per hole so repeats do not tile.
@@ -138,5 +147,44 @@ struct DecalRing {
         next=count;
     }
 };
+
+// --- blood -----------------------------------------------------------------
+enum Stain : uint8_t { kHole=0,kWallStain=1,kFloorStain=2,kPool=3 };
+
+// Where the blood of one hit flies: on through the target along the shot, and
+// two drops that fall with some of that motion. `random(i)` is 0..1.
+constexpr int kBloodRays=3;
+struct BloodRay { Vec3 dir;float range; };
+template<class Random>
+BloodRay BloodSpray(int i,Vec3 forward,Random random) {
+    const Vec3 spread{random(0)-.5f,random(1)-.5f,random(2)-.5f};
+    BloodRay ray;
+    if(i==0) { ray.dir=forward+spread*.5f;ray.range=1100; }
+    else { ray.dir=Vec3{forward.x,0,forward.z}*(.15f+.5f*random(3))+Vec3{spread.x*.5f,1,spread.z*.5f};ray.range=2048; }
+    if(!Normalize(ray.dir)) ray.dir={0,1,0};
+    return ray;
+}
+
+// A hit on blood that is already there enlarges that stain, so a long fight on
+// one spot does not use up the limit or stack into black.
+template<int Capacity>
+bool JoinStain(DecalRing<Capacity>& ring,const Surface& s,float radius) {
+    for(int i=0;i<ring.count;++i) {
+        Decal& d=ring.items[i];
+        const Vec3 delta=s.point-d.surface.point;
+        const float off=Dot(delta,d.surface.normal),now=Length(d.u)*d.size;
+        if(Dot(s.normal,d.surface.normal)<.9f || std::fabs(off)>24) continue;
+        if(Length(delta-d.surface.normal*off)>.55f*std::max(now,radius)) continue;
+        if(d.stain!=kPool) d.size=std::min(d.size*1.08f,1.8f);
+        return true;
+    }
+    return false;
+}
+
+// A pool spreads quickly, then slows to its full size.
+inline float PoolSpread(uint64_t ageMs) {
+    const float t=std::min(float(ageMs)/12000.f,1.f);
+    return .25f+.75f*(1-(1-t)*(1-t)*(1-t));
+}
 
 } // namespace tr::bulletdecals

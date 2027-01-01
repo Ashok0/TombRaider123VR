@@ -206,6 +206,10 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.enhancedEffects     = GetBool (L"EnhancedEffects",    g_cfg.enhancedEffects,    ini);
     g_cfg.bulletHoles         = GetBool (L"BulletHoles",        g_cfg.bulletHoles,        ini);
     g_cfg.bulletHoleLimit     = std::clamp(GetInt(L"BulletHoleLimit",g_cfg.bulletHoleLimit,ini),1,256);
+    g_cfg.bloodStains = GetBool(L"BloodStains",g_cfg.bloodStains,ini);
+    g_cfg.bloodStainLimit = std::clamp(GetInt(L"BloodStainLimit",g_cfg.bloodStainLimit,ini),1,256);
+    g_cfg.keepEnemyBodies = GetBool(L"KeepEnemyBodies",g_cfg.keepEnemyBodies,ini);
+    g_cfg.enemyBodyLimit = std::clamp(GetInt(L"EnemyBodyLimit",g_cfg.enemyBodyLimit,ini),1,256);
     g_cfg.wetDrips=GetBool(L"WetDrips",g_cfg.wetDrips,ini);
     g_cfg.wetDripSeconds=std::clamp(GetFloat(L"WetDripSeconds",g_cfg.wetDripSeconds,ini),1.f,600.f);
     g_cfg.wetDripAmount=std::clamp(GetFloat(L"WetDripAmount",g_cfg.wetDripAmount,ini),0.f,4.f);
