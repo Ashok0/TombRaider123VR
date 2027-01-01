@@ -336,6 +336,9 @@ void LoadConfig(const wchar_t* ini) {
                                                 g_cfg.firstPersonBodyTurnDegreesPerFrame, ini);
     g_cfg.firstPersonTurnDegreesPerSecond = GetFloat(L"FirstPersonTurnDegreesPerSecond",
                                                 g_cfg.firstPersonTurnDegreesPerSecond, ini);
+    // Whole 15 degree steps, as the VR Options row reads it.
+    g_cfg.firstPersonSnapTurnDegrees=std::round(std::clamp(GetFloat(L"FirstPersonSnapTurnDegrees",
+        g_cfg.firstPersonSnapTurnDegrees,ini),0.f,90.f)/15)*15;
     g_cfg.firstPersonTurnDeadzone = GetFloat(L"FirstPersonTurnDeadzone",
                                                 g_cfg.firstPersonTurnDeadzone, ini);
     g_cfg.firstPersonMovementStabilization =

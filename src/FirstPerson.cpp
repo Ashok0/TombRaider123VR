@@ -299,6 +299,7 @@ unsigned g_skipped     = 0;
 
 locomotion::Heading g_heading;
 stabilization::RenderTurn g_renderTurn;
+stabilization::SnapTurn g_snapTurn;
 stabilization::GroundEye g_groundEye;
 stabilization::StanceEye g_stanceEye;
 stabilization::GripEyeAlignment g_gripEye;
@@ -6974,6 +6975,8 @@ void FirstPersonInput(float& leftX, float& leftY, float& rightX, bool shifted,
     const auto* jumpItem=(g_boundDll && g_boundBase) ? *Ptr<uint8_t*>(g_boundDll->laraItem) : nullptr;
     g_groundJump.Bind(jumpItem,AppFlag(drva::app_off::level));
     g_groundJump.Observe(jumpPressed,GroundJumpReady(jumpItem),TurnTime());
+    const float snapDegrees=Cfg().firstPersonSnapTurnDegrees;
+    const float snapFlick=g_snapTurn.Update(rightX,Cfg().firstPersonTurnDeadzone);
     if (!g_active || !g_haveHeading || !Gate()) {
         g_renderTurn.Reset();
         return;
@@ -6983,7 +6986,7 @@ void FirstPersonInput(float& leftX, float& leftY, float& rightX, bool shifted,
     const float dead = std::clamp(Cfg().firstPersonTurnDeadzone, 0.0f, 0.95f);
     const float magnitude = std::min(1.0f, std::fabs(rightX));
     float turnRate = 0;
-    if (magnitude > dead) {
+    if (snapDegrees<=0 && magnitude > dead) {
         const float strength = (magnitude - dead) / (1.0f - dead);
         turnRate = std::copysign(strength, rightX) *
             std::clamp(Cfg().firstPersonTurnDegreesPerSecond, 0.0f, 720.0f) *
@@ -6998,7 +7001,10 @@ void FirstPersonInput(float& leftX, float& leftY, float& rightX, bool shifted,
     if (state==28 && !shifted && Length(Vec{leftX,leftY})>=0.20f) g_lateStick={leftX,leftY};
     const bool wade = CanWade(item);
     if (!ground && !jump && !wade && !CanSteerMonkeyBars(item) && !CanSteerCrouch(item)) { g_renderTurn.Reset(); return; }
-    g_renderTurn.Sample(turnRate, TurnTime());
+    if (snapDegrees>0 && snapFlick!=0) {
+        g_renderTurn.Snap(snapFlick*snapDegrees*(Pi/180.0f),TurnTime());
+        LogF("firstperson: snap turn %.0f degrees",snapFlick*snapDegrees);
+    } else g_renderTurn.Sample(turnRate, TurnTime());
     rightX = 0;
     Vec manual{leftX, leftY};
     if (Length(manual) < 0.20f || shifted) manual = {};

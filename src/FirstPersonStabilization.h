@@ -8,10 +8,15 @@ namespace tr::stabilization {
 // faster controller poll cannot add extra yaw or jitter to the world.
 struct RenderTurn {
     double sampleTime = 0, frameTime = 0;
-    float rate = 0;
-    bool valid = false;
-    void Reset() { *this = {}; }
-    void Sample(float next, double now) {
+    float rate=0,snap=0;
+    bool valid=false;
+    void Reset() { *this={}; }
+    // One whole step, shown complete in the next rendered view.
+    void Snap(float angle,double now) {
+        Sample(0,now);
+        if (valid && std::isfinite(angle)) snap=angle;
+    }
+    void Sample(float next,double now) {
         if (!std::isfinite(next) || !std::isfinite(now)) { Reset(); return; }
         if (!valid || rate == 0 || rate * next < 0 ||
             now < sampleTime || now - sampleTime > 0.1)
@@ -24,9 +29,25 @@ struct RenderTurn {
         if (!valid) return 0;
         if (!std::isfinite(now) || now < frameTime) { Reset(); return 0; }
         const double dt = std::clamp(now - frameTime, 0.0, 0.05);
-        frameTime = now;
-        if (now - sampleTime > 0.1) return 0;
-        return rate * static_cast<float>(dt);
+        frameTime=now;
+        const float step=snap;snap=0;
+        if (now-sampleTime>0.1) return 0; // Lost polling must not leave a latched turn.
+        return rate*float(dt)+step;
+    }
+};
+
+// One snap per flick: the stick must come back toward the centre before it can
+// turn again. Feed it every poll, including while turning is unavailable, so a
+// stick still held when control returns does not turn the view by itself.
+struct SnapTurn {
+    bool held=false;
+    float Update(float axis,float deadzone) {
+        if (!std::isfinite(axis)) { held=true; return 0; }
+        const float press=std::max(0.6f,std::min(deadzone,0.95f)), size=std::fabs(axis);
+        if (held) { if (size<press-0.25f) held=false; return 0; }
+        if (size<press) return 0;
+        held=true;
+        return std::copysign(1.0f,axis);
     }
 };
 

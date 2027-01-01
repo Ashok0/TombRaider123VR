@@ -3439,6 +3439,7 @@ forward jump, `head` and `cam` should agree even after turning.
 | `FirstPersonBodyDeadzoneDegrees` | `0` | permitted body/head yaw difference |
 | `FirstPersonBodyTurnDegreesPerFrame` | `4` | 60 Hz legacy rate, scaled by elapsed time |
 | `FirstPersonTurnDegreesPerSecond` | `120` | smooth right-stick turning speed |
+| `FirstPersonSnapTurnDegrees` | `0` | Snap turn angle for each flick of the right stick in first person; `0` = smooth turning. **VR Options > Snap Turn** offers Off, 30 and 45. |
 | `FirstPersonTurnDeadzone` | `0.25` | right-stick turn dead zone |
 | `FirstPersonMoveWithHead` | `1` | manual direction follows HMD heading; ground lateral/back input uses native sidestep/backpedal |
 | `FirstPersonRoomscaleMove` | `1` | physical floor displacement directly drags the body |

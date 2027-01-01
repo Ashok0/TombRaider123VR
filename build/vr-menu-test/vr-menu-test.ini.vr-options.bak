@@ -6,6 +6,7 @@ ValveIndexGripRelease=0.31
 DpadShift=0
 FirstPersonTurnDegreesPerSecond=123
 FirstPersonMotionGunPitchDegrees=-17
+FirstPersonSnapTurnDegrees=0
 ParallaxStrength=30
 ParallaxOutline=50
 ParallaxDebug=0

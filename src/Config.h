@@ -220,6 +220,7 @@ struct Config {
     float firstPersonBodyDeadzoneDegrees = 0.0f;
     float firstPersonBodyTurnDegreesPerFrame = 4.0f;
     float firstPersonTurnDegreesPerSecond = 120.0f;
+    float firstPersonSnapTurnDegrees = 0; // VR Options "Snap Turn": 0 = smooth turning
     float firstPersonTurnDeadzone = 0.25f;
     bool  firstPersonMovementStabilization = true;
     float firstPersonMountSmoothingSeconds = .16f;

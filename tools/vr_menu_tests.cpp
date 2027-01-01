@@ -18,13 +18,19 @@ int main() {
     const std::wstring ini=std::wstring(cwd)+L"\\vr-menu-test.ini";
     { std::ofstream f("vr-menu-test.ini");f<<"; keep comment\n[VR]\nValveIndexControllers=0\nValveIndexGripPress=0.63\nValveIndexGripRelease=0.31\nDpadShift=0\nFirstPersonTurnDegreesPerSecond=123\nFirstPersonMotionGunPitchDegrees=-17\n[Other]\nCustom=77\n"; }
     tr::LoadConfig(ini.c_str());
-    check(SettingCount==9 && std::wstring(Settings()[0].label)==L"Controller Type" &&
+    check(ReadSettings()[9]==0 && tr::Cfg().firstPersonSnapTurnDegrees==0,"older INIs keep smooth turning");
+    for(float angle:{30.f,45.f,0.f}) {
+        std::wstring e;auto v=ReadSettings();v[9]=angle;
+        check(SaveSettings(v,ReadSettings(),e) && ReadSettings()[9]==angle && tr::Cfg().firstPersonSnapTurnDegrees==angle,"snap angle saves and applies at once");
+        tr::LoadConfig(ini.c_str());check(tr::Cfg().firstPersonSnapTurnDegrees==angle,"snap angle survives a restart");
+    }
+    check(SettingCount==10 && std::wstring(Settings()[0].label)==L"Controller Type" &&
         std::wstring(Settings()[1].label)==L"Color Scheme" &&
         std::wstring(Settings()[2].label)==L"Hybrid Modern/Tank Controls" &&
         std::wstring(Settings()[3].label)==L"Body Position" &&
         std::wstring(Settings()[4].label)==L"Arm Length" &&
         std::wstring(Settings()[5].label)==L"Hand HUD","all six settings are exposed");
-    check(SettingCount==9 && std::wstring(Settings()[6].label)==L"Parallax Strength" &&
+    check(SettingCount==10 && std::wstring(Settings()[6].label)==L"Parallax Strength" &&
         ReadSettings()[6]==30 && tr::Cfg().parallaxStrength==30,"Parallax Strength defaults to 30%");
     check(std::wstring(Settings()[7].label)==L"Parallax Outlines" &&
         ReadSettings()[7]==50 && tr::Cfg().parallaxOutline==50,"Parallax Outlines defaults to 50%");
@@ -141,7 +147,16 @@ int main() {
     check(page.Input(0x80000000)==Action::Change && page.selected==1,"Right changes the selected color row");
     check(std::string(page.Message())=="Colors apply immediately","color row explains immediate application");
     check(page.Input(0x10000000)==Action::None && page.selected==0,"Up returns to Controller Type");
-    check(page.Input(0x10000000)==Action::None && page.selected==8,"Up from first row wraps to Parallax Debug");
+    check(page.Input(0x10000000)==Action::None && page.selected==9,"Up from first row wraps to Snap Turn");
+    check(std::string(page.Name(9))=="Snap Turn" && std::string(page.Value(9))=="Off","snap turn is off by default");
+    check(page.ChangedValue(0x80000000)==30 && page.ChangedValue(0x40000000)==45,"Right from Off is 30, Left wraps to 45");
+    page.snapDegrees=30;check(std::string(page.Value(9))=="30 degrees" && page.ChangedValue(0x80000000)==45 && page.ChangedValue(0x40000000)==0,"30 steps to 45 or Off");
+    page.snapDegrees=45;check(std::string(page.Value(9))=="45 degrees" && page.ChangedValue(0x80000000)==0 && page.ChangedValue(0x40000000)==30,"45 steps to Off or 30");
+    check(page.ChangedValue(0x100000)==0,"Select turns snap turn off");
+    page.snapDegrees=15;check(page.ChangedValue(0x80000000)==30 && page.ChangedValue(0x40000000)==0,"an INI angle steps to its neighbours");
+    page.snapDegrees=90;check(page.ChangedValue(0x80000000)==0 && page.ChangedValue(0x40000000)==45,"a large INI angle steps back to the list");
+    page.snapDegrees=0;
+    check(page.Input(0x10000000)==Action::None && page.selected==8,"Up visits Parallax Debug");
     check(page.Input(0x10000000)==Action::None && page.selected==7,"Up from Parallax Debug visits Parallax Outlines");
     check(std::string(page.Message())=="Grid between bricks/planks. Select: 50%","Parallax Outlines row explains itself");
     check(page.Input(0x10000000)==Action::None && page.selected==6,"Up from Parallax Outlines visits Parallax Strength");
@@ -174,6 +189,7 @@ int main() {
     check(page.Input(0x20000000)==Action::None && page.selected==6,"Down from Hand HUD visits Parallax Strength");
     check(page.Input(0x20000000)==Action::None && page.selected==7,"Down from Parallax Strength visits Parallax Outlines");
     check(page.Input(0x20000000)==Action::None && page.selected==8,"Down from Parallax Outlines visits Parallax Debug");
+    check(page.Input(0x20000000)==Action::None && page.selected==9,"Down visits Snap Turn");
     check(page.Input(0x20000000)==Action::None && page.selected==0,"Down wraps from the last setting");
     check(page.Input(0x20000000)==Action::None && page.selected==1,"Down visits color row");
     check(page.Input(0x20000000)==Action::None && page.selected==2,"Down visits hybrid row");

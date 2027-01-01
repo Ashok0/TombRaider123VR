@@ -10,7 +10,8 @@ const std::array<Setting,SettingCount>& Settings() {
         {L"WristHud",L"Hand HUD",0,1,1,true,[]{return Cfg().wristHud ? 1.f : 0.f;}},
         {L"ParallaxStrength",L"Parallax Strength",0,200,10,false,[]{return Cfg().parallaxStrength;}},
         {L"ParallaxOutline",L"Parallax Outlines",0,200,10,false,[]{return Cfg().parallaxOutline;}},
-        {L"ParallaxDebug",L"Parallax Debug",0,2,1,false,[]{return Cfg().parallaxDebug;}}
+        {L"ParallaxDebug",L"Parallax Debug",0,2,1,false,[]{return Cfg().parallaxDebug;}},
+        {L"FirstPersonSnapTurnDegrees",L"Snap Turn",0,90,15,false,[]{return Cfg().firstPersonSnapTurnDegrees;}}
     }};
     return settings;
 }
@@ -69,6 +70,7 @@ bool SaveSettings(const Values& values,const Values& original,std::wstring& erro
     if(values[6]!=original[6]) g_cfg.parallaxStrength=values[6];
     if(values[7]!=original[7]) g_cfg.parallaxOutline=values[7];
     if(values[8]!=original[8]) g_cfg.parallaxDebug=values[8];
+    if(values[9]!=original[9]) g_cfg.firstPersonSnapTurnDegrees=values[9];
     Log("VR Options saved; all settings apply immediately");
     return true;
 }

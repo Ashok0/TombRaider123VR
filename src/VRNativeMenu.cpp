@@ -69,7 +69,7 @@ template<class T> T& At(Slot& s,uint32_t rva) { return *reinterpret_cast<T*>(rei
 template<class T> T& Field(void* p,size_t off) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(p)+off); }
 uint32_t HookRva(const Slot& s) { return s.extra->options ? s.extra->options : s.row->title; }
 void OpenPage(Slot& s) {
-    const auto values=vrmenu::ReadSettings();s.page.Open(values[0]!=0,values[1]!=0,values[2]!=0,values[3],values[4],values[5]!=0,values[6],values[7],values[8]);
+    const auto values=vrmenu::ReadSettings();s.page.Open(values[0]!=0,values[1]!=0,values[2]!=0,values[3],values[4],values[5]!=0,values[6],values[7],values[8],values[9]);
 }
 bool PageInput(Slot& s,uint64_t input) {
     s.page.index=Cfg().valveIndexControllers; // may fall back to Touch by itself
@@ -79,7 +79,7 @@ bool PageInput(Slot& s,uint64_t input) {
         values[row]=s.page.ChangedValue(input);
         std::wstring error;
         s.page.saveFailed=!vrmenu::SaveSettings(values,original,error);
-        if(!s.page.saveFailed) { s.page.index=values[0]!=0;s.page.bright=values[1]!=0;s.page.hybrid=values[2]!=0;s.page.bodyForwardCm=values[3];s.page.armLengthPercent=values[4];s.page.handHud=values[5]!=0;s.page.parallaxPercent=values[6];s.page.outlinePercent=values[7];s.page.debugMode=values[8]; }
+        if(!s.page.saveFailed) { s.page.index=values[0]!=0;s.page.bright=values[1]!=0;s.page.hybrid=values[2]!=0;s.page.bodyForwardCm=values[3];s.page.armLengthPercent=values[4];s.page.handHud=values[5]!=0;s.page.parallaxPercent=values[6];s.page.outlinePercent=values[7];s.page.debugMode=values[8];s.page.snapDegrees=values[9]; }
     }
     return s.page.open;
 }
@@ -87,14 +87,16 @@ void Text45(Slot& s,float x,float y,uint8_t color,const char* text,uint16_t flag
     auto* record=s.draw.Original<void*(*)(float,float,uint8_t,const char*,uint16_t)>()(x,y,color,text,flags);
     if(record) Field<float>(record,16)=Field<float>(record,20)=scale;
 }
+// Nine rows filled the page; further rows share that height.
+constexpr float kRow45=216.f/vrmenu::SettingCount,kRow123=252.f/vrmenu::SettingCount;
 void DrawPage45(Slot& s) {
     Text45(s,0,28,6,Label,8,1);
     for(int row=0;row<vrmenu::SettingCount;++row) {
         const uint8_t color=s.page.selected==row ? 1 : 2;
-        Text45(s,21,69+row*24.f,color,s.page.Name(row),4);
-        Text45(s,-20,69+row*24.f,color,s.page.Value(row),2);
+        Text45(s,21,69+row*kRow45,color,s.page.Name(row),4);
+        Text45(s,-20,69+row*kRow45,color,s.page.Value(row),2);
     }
-    const float footer=69+vrmenu::SettingCount*24.f+5;
+    const float footer=69+vrmenu::SettingCount*kRow45+5;
     Text45(s,0,footer,s.page.saveFailed ? 3 : 2,s.page.Message());
 }
 
@@ -209,11 +211,11 @@ void DrawPage123(Slot& s) {
     for(int row=0;row<vrmenu::SettingCount;++row) {
         char value[128]{};
         sprintf_s(value,"%s%s: %s",s.page.selected==row ? "> " : "  ",s.page.Name(row),s.page.Value(row));
-        WriteText123(s,row+1,value,int16_t(-58+row*28),1);
+        WriteText123(s,row+1,value,int16_t(-58+row*kRow123),1);
     }
     // No navigation help line: it collided with the list once it grew. The
     // selected row's own hint (step size, restart notes) stays.
-    const int16_t footer=int16_t(-58+vrmenu::SettingCount*28+12);
+    const int16_t footer=int16_t(-58+vrmenu::SettingCount*kRow123+12);
     WriteText123(s,vrmenu::SettingCount+2,s.page.Message(),footer,0);
     HideForeign123(s);
 }
