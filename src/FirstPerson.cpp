@@ -2788,7 +2788,7 @@ float AirborneBodyScale(const uint8_t* item) {
         std::fabs(g_bodySize.units-LiveWorldUnitsPerMetre())<.01f ? g_bodySize.factor : 1.f;
 }
 
-bool BlendJumpBody(uint8_t* item,const void* model,motiongun::Frame (&pose)[15],motiongun::Vec camera,int mode) {
+bool BlendJumpBody(uint8_t* item,const void* model,motiongun::Frame (&pose)[15],motiongun::Vec camera,int mode,bool standing=false) {
     const bool mainBody=g_bodySkinScope &&
         (*reinterpret_cast<const uint32_t*>(item+off::item_mesh_bits)&0x49)==0x49;
     if(!Cfg().firstPersonFullBodyIK || !Cfg().firstPersonMovementStabilization ||
@@ -2802,7 +2802,7 @@ bool BlendJumpBody(uint8_t* item,const void* model,motiongun::Frame (&pose)[15],
     const motiongun::Frame reference{
         firstperson::RotationMatrix(firstperson::AxisRotation({0,1,0},g_heading.base)),
         {pose[0].origin.x,prev.y_pos+(pos.y_pos-prev.y_pos)*t-camera.y,pose[0].origin.z}};
-    return g_jumpBodyBlend.Apply(model,VR().PoseSerial(),TurnTime(),mode,mainBody,reference,pose);
+    return g_jumpBodyBlend.Apply(model,VR().PoseSerial(),TurnTime(),mode,mainBody,reference,pose,standing);
 }
 
 bool FitAirborneVisualBody(uint8_t* item,float* joints,int count) {
@@ -3260,7 +3260,7 @@ bool ApplyFullBodyIK(uint8_t* item,float* joints,int count) {
     const auto meshOffset=BodyMeshOffset(item);
     const auto placement=Add(FixedBodyPlacement(item,posed[0].origin,cameraOffset),{meshOffset.x,0,meshOffset.z});
     for(auto& joint:posed) joint.origin=Add(joint.origin,placement);
-    if(!BlendJumpBody(item,obj,posed,cameraOffset,0)) return false;
+    if(!BlendJumpBody(item,obj,posed,cameraOffset,0,quiet)) return false;
     // Resolve torso/headset proximity after the configured body offset, while
     // the calibrated hips and planted feet are already final. Shoulders follow
     // the same rigid correction; exact tracked wrists are solved below.

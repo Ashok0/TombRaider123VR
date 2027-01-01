@@ -570,7 +570,7 @@ of maximum-distance gaps. Stationary jumps still skip the preparatory crouch.
 then rise back with Lara, scaled by impact speed (up to 14 cm at the default
 depth, about 0.4 s in
 total). `FirstPersonLandingDip=1` is the default depth; `0` disables it and values
-up to `3` give a heavier landing. Hard falls keep their native animation.
+up to `3` give a heavier landing. Lara's feet touch down as they were in the air and glide out to her stance over the same 0.4 s (sooner if she sets off). Hard falls keep their native animation.
 
 **Two-handed shotgun pump.** The shotgun in all three games now pumps like the native third-person animation. The left hand mesh holds the
 shotgun's forend while the left controller is near it; there is no one-handed mode.
