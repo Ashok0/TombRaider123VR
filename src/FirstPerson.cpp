@@ -6834,7 +6834,18 @@ bool FirstPersonSceneEye(int32_t out[3]) {
     return true;
 }
 
-bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool y) {
+bool NativeGunHoldMode() { return NewControls() && AppFlag(drva::app_off::level_type)!=3; }
+// The game's own hold-LT weapon mode, outside first-person gun control. While
+// the LT of a view switch is still down it keeps drawn guns out, as it would by
+// itself. Toggle mode must not see that LT: a press there puts the guns away.
+bool NativeHoldKeepsGuns() {
+    if(!g_boundDll || !g_boundBase || GameDllBound()!=g_boundDll || GameDllBase()!=g_boundBase ||
+       InInventory() || InTitle()) return false;
+    const int status=*Ptr<int16_t>(g_boundDll->lara+off::lara_gun_status);
+    return NativeGunHoldMode() && (status==2 || status==4);
+}
+
+bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool y,bool chordLeftHeld) {
     g_lastRawLT=left;
     g_nativeEquipRequested=false;
     g_nativeEquipStatus=-1;
@@ -6843,8 +6854,10 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
     GetWindowThreadProcessId(GetForegroundWindow(),&process);
     // SteamVR continues polling even when its desktop mirror loses focus.
     // Preserve the synthetic native hold until an explicit holster request.
+    // A view or graphics switch keeps running this, with its buttons removed:
+    // dropping the held draw request for one poll would holster the guns.
     const bool enabled=motiongun::VrGunInputEnabled(
-        chordConsumed,WeaponControlMode(),process==GetCurrentProcessId());
+        WeaponControlMode(),process==GetCurrentProcessId());
     const uint64_t now=GetTickCount64();
     static uint64_t nextMotionLog=0;
     if (Cfg().firstPersonMotionGuns && g_active && g_boundDll &&
@@ -6877,6 +6890,7 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
         g_motionCorrections[0]=g_motionCorrections[1]=0;
     }
     if (!enabled) {
+        if(chordLeftHeld && NativeHoldKeepsGuns()) left=255;
         g_gunTriggers.Reset();
         g_gunEquip.Reset();
         g_triggerWeapon=0;
@@ -6893,9 +6907,9 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
         g_triggerWeapon=weapon;
     }
     const int status=*Ptr<int16_t>(g_boundDll->lara+off::lara_gun_status);
-    const bool holdMode=NewControls() && AppFlag(drva::app_off::level_type)!=3;
+    const bool holdMode=NativeGunHoldMode();
     const bool rawLeft=left>30;
-    if(y || (status==0 && rawLeft && !g_gunEquip.leftHeld)) ResetPhysicalHolsters();
+    if(g_gunEquip.HolsterTap(y,chordConsumed) || (status==0 && rawLeft && !g_gunEquip.leftHeld)) ResetPhysicalHolsters();
     if(g_holsters.active) {
         if((status==4 && weapon!=g_holsters.weapon) ||
            (g_holsterWasReady && status==0 && g_holsters.mask) ||
@@ -6914,13 +6928,14 @@ bool FirstPersonGunTriggers(uint8_t& left,uint8_t& right,bool chordConsumed,bool
             }
         }
     }
-    g_nativeEquipRequested=g_gunEquip.Update(holdMode,status,rawLeft,y);
+    g_nativeEquipRequested=g_gunEquip.Update(holdMode,status,rawLeft,y,chordConsumed);
     g_nativeEquipStatus=status;
     g_nativeEquipHoldMode=holdMode;
     const bool motion=MotionTriggerMode();
     g_gunTriggers.Update(motion,motion && status==4 && MotionReady() &&
         g_gunEquip.desiredArmed && !g_gunEquip.consumeY,
         rawLeft && !g_gunEquip.blockLeft,right>30,now);
+    if (chordConsumed) { g_gunTriggers.Clear(0); g_gunTriggers.Clear(1); } // No queued shot survives a switch.
     if (!DualMotionWeapon(weapon)) g_gunTriggers.Clear(0);
     // Physical pump: Lara's left hand racks the shotgun between shots.
     // Without a left-controller pose, keep native firing rather than lock out.

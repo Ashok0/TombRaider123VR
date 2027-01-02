@@ -103,7 +103,7 @@ struct FootPose { float ankle[3],toe[3]; };
 bool LaraFeet(FootPose out[2],bool& drawn);
 void FirstPersonAimCheckHole(const float point[3]);
 // Returns true when physical Y was consumed to holster first-person guns.
-bool FirstPersonGunTriggers(uint8_t& left, uint8_t& right, bool chordConsumed, bool y=false);
+bool FirstPersonGunTriggers(uint8_t& left, uint8_t& right, bool chordConsumed, bool y=false, bool chordLeftHeld=false);
 
 // Called after merging physical and VR pads. Records manual intent for the
 // simulation hook and applies HMD-relative steering through jump preparation

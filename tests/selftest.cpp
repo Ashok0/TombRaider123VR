@@ -1047,18 +1047,18 @@ static void TestLocomotion() {
           nativeEquip.Update(true,4,false),
           "modern native draw stays held through ready after LT release");
     Check(nativeEquip.Update(true,4,true),"LT never holsters ready weapons");
-    Check(!nativeEquip.Update(true,4,false,true) &&
+    Check(nativeEquip.Update(true,4,false,true) &&
+          !nativeEquip.Update(true,4,false,false) &&
           !nativeEquip.Update(true,3,false) &&
           !nativeEquip.Update(true,0,false),
-          "Y releases native hold to holster");
+          "a Y tap releases native hold to holster");
     EquipInput unfocusedEquip;
-    const bool vrPoll=VrGunInputEnabled(false,true,false);
+    const bool vrPoll=VrGunInputEnabled(true,false);
     Check(vrPoll && unfocusedEquip.Update(true,0,true) &&
-          VrGunInputEnabled(false,true,false) &&
+          VrGunInputEnabled(true,false) &&
           unfocusedEquip.Update(true,2,false) &&
           unfocusedEquip.Update(true,4,false) &&
-          !VrGunInputEnabled(true,true,false) &&
-          !VrGunInputEnabled(false,false,false),
+          !VrGunInputEnabled(false,false),
           "SteamVR LT stays armed after desktop mirror loses foreground focus");
 
     int32_t samples[18];

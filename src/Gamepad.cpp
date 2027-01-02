@@ -5,6 +5,7 @@
 #include "GameDll.h"
 #include "Config.h"
 #include "FirstPerson.h"
+#include "MotionGunInput.h"
 #include "VRSystem.h"
 #include "Log.h"
 
@@ -236,6 +237,8 @@ void BuildState(XState& out, bool& shifted, bool gameplay, bool& gripAction) {
     }
 }
 
+motiongun::ChordRelease g_chordRelease;
+
 uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
     FirstPersonControlModeUpdate();
     if (!state) return ERROR_BAD_ARGUMENTS;
@@ -307,11 +310,11 @@ uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
     // both triggers happen to be down. Consume the constituent actions so a
     // view/graphics switch cannot also use Action, draw guns or shoot.
     const bool yHeld = (mine.Gamepad.wButtons & XB_Y) != 0;
-    const bool viewToggle = gameplay && yHeld && mine.Gamepad.bLeftTrigger > 30;
+    const bool leftDown = mine.Gamepad.bLeftTrigger > 30, rightDown = mine.Gamepad.bRightTrigger > 30;
+    const bool viewToggle = gameplay && yHeld && leftDown;
     // Title-ring graphics switching does not require gameplay or first person.
     // Native START handles the graphics flag and one toggle per press.
-    const bool graphicsToggle = (gameplay || InTitle()) && !viewToggle && yHeld &&
-                                mine.Gamepad.bRightTrigger > 30;
+    const bool graphicsToggle = (gameplay || InTitle()) && !viewToggle && yHeld && rightDown;
     if (viewToggle && !g_viewToggleHeld) FirstPersonToggle();
     g_viewToggleHeld = viewToggle;
     if (viewToggle) {
@@ -322,9 +325,14 @@ uint32_t __stdcall Detour_XInputGetState(uint32_t userIndex, XState* state) {
         mine.Gamepad.wButtons |= XB_START;
         mine.Gamepad.bLeftTrigger = mine.Gamepad.bRightTrigger = 0;
     }
+    g_chordRelease.Update(viewToggle || graphicsToggle,yHeld,leftDown,rightDown);
+    if (g_chordRelease.y) mine.Gamepad.wButtons &= static_cast<uint16_t>(~XB_Y);
+    if (g_chordRelease.left) mine.Gamepad.bLeftTrigger = 0;
+    if (g_chordRelease.right) mine.Gamepad.bRightTrigger = 0;
     if (FirstPersonGunTriggers(mine.Gamepad.bLeftTrigger,
                                mine.Gamepad.bRightTrigger,
-                               viewToggle || graphicsToggle,yHeld))
+                               viewToggle || graphicsToggle,
+                               (mine.Gamepad.wButtons & XB_Y) != 0,g_chordRelease.left))
         mine.Gamepad.wButtons &= static_cast<uint16_t>(~XB_Y);
     // Synthetic grip Action is added after physical Y is handled, so pushing
     // a block cannot be mistaken for a request to holster.

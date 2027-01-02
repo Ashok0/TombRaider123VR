@@ -23,10 +23,9 @@ struct ScopedControllerAim {
 // SteamVR can keep controller polling the game after its desktop mirror loses
 // Win32 foreground focus. Native gun input keeps running in that situation,
 // so the persistent draw adapter must follow VR gameplay, not desktop focus.
-inline bool VrGunInputEnabled(bool chordConsumed, bool motionReady,
-                             bool desktopForeground) {
+inline bool VrGunInputEnabled(bool motionReady, bool desktopForeground) {
     (void)desktopForeground;
-    return !chordConsumed && motionReady;
+    return motionReady;
 }
 
 // A press owns one shot, even if released before native animation can fire.
@@ -59,22 +58,36 @@ struct TriggerInput {
     }
 };
 
-// LT draws only from unarmed; Y holsters drawing/ready guns. Remember a brief
+// Y, LT and RT stay spent after a Y+LT / Y+RT view or graphics switch until each
+// is physically released, whichever order the fingers come off.
+struct ChordRelease {
+    bool y=false,left=false,right=false;
+    void Update(bool chord,bool yDown,bool leftDown,bool rightDown) {
+        y=yDown && (y || chord);
+        left=leftDown && (left || chord);
+        right=rightDown && (right || chord);
+    }
+};
+
+// LT draws only from unarmed; tapping Y holsters drawing/ready guns. The tap
+// acts on release: until then the same Y may still become Y+LT or Y+RT. Remember a brief
 // press until native animation acknowledges it. Native hold style needs a
 // sustained synthetic LT; toggle style needs input only in the settled state.
 struct EquipInput {
     bool desiredArmed=false, pending=false, leftHeld=false, yHeld=false;
-    bool consumeY=false, blockLeft=false;
+    bool consumeY=false, blockLeft=false, yTap=false;
     void Reset() { *this={}; }
-    bool Update(bool holdMode, int gunStatus, bool left, bool y=false) {
+    bool HolsterTap(bool y, bool chord) const { return yTap && !y && !chord; }
+    bool Update(bool holdMode, int gunStatus, bool left, bool y=false, bool chord=false) {
         if (!left) blockLeft=false;
         if (!y) consumeY=false;
         if (pending && (desiredArmed ? gunStatus==2 || gunStatus==4
                                     : gunStatus==3 || gunStatus==0)) pending=false;
         if (!pending) desiredArmed=gunStatus==2 || gunStatus==4;
-        if (y && !yHeld && (gunStatus==2 || gunStatus==3 || gunStatus==4)) {
-            desiredArmed=false; pending=true; consumeY=true;
-        }
+        const bool drawn=gunStatus==2 || gunStatus==3 || gunStatus==4;
+        if (HolsterTap(y,chord) && drawn) { desiredArmed=false; pending=true; }
+        if (chord || !y) yTap=false;
+        else if (!yHeld) { yTap=true; consumeY=drawn; }
         if (consumeY && left) blockLeft=true;
         if (left && !leftHeld && !y && gunStatus==0) {
             desiredArmed=true; pending=true; blockLeft=true;

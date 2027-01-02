@@ -187,8 +187,8 @@ graphics mode unless a bullet names one. Every INI setting named here is under `
     each hand.
   - Long weapons and projectile weapons use the right controller.
   - Native ammunition, fire rate and damage are kept.
-- **Equip and holster by button or by hand.** A brief LT press draws, Y
-  holsters. Or reach to a supported holster zone, squeeze the grip and pull
+- **Equip and holster by button or by hand.** A brief LT press draws, a
+  tap of Y holsters when released (Y+LT and Y+RT never do). Or reach to a supported holster zone, squeeze the grip and pull
   the weapon out.
 - **Heavy weapons fire along their visible barrels.** These weapons fire from
   the drawn muzzle along the drawn barrel, without auto-aim, so shots go where

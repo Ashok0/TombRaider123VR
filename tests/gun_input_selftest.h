@@ -71,13 +71,13 @@ void TestGunControls() {
             Check(*Ptr<int16_t>(dll.lara+2)==4,"repeated and held LT never disarms ready guns");
         }
         lt=rt=0;
-        Check(PollGuns(lt,rt,true),"Y is consumed to holster while armed");
+        Check(PollGuns(lt,rt,true),"Y is consumed while armed");
         NativeGunTick();
+        Check(*Ptr<int16_t>(dll.lara+2)==4,"pressing Y alone keeps the guns out until it is released");
+        PollGuns(lt,rt,false);NativeGunTick();
         Check(*Ptr<int16_t>(dll.lara+2)==3 && !g_gunTriggers.WantsShot(),
               "Y begins native holstering and cancels queued firing");
         *Ptr<int16_t>(dll.lara+2)=0;
-        Check(PollGuns(lt,rt,true),"holding Y through holstering cannot leak native Action");
-        PollGuns(lt,rt,false);
         Check(!PollGuns(lt,rt,true),"fresh Y retains native Action while unarmed");
 
         GunSetup(game,hold,motion);
@@ -95,6 +95,7 @@ void TestGunControls() {
         lt=rt=0; Check(PollGuns(lt,rt,true),"Y during draw queues holster");
         *Ptr<int16_t>(dll.lara+2)=4;
         Check(PollGuns(lt,rt,true),"Y remains consumed until release");
+        PollGuns(lt,rt,false);
         NativeGunTick();
         Check(*Ptr<int16_t>(dll.lara+2)==3,"draw completes into requested holster");
 
