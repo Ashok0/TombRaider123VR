@@ -15,6 +15,8 @@ uint64_t GameDllBase() { return base; }
 void BloodPoolUnderBody(int32_t,int32_t,int32_t,int16_t) { ++pools; }
 std::vector<uint8_t> savedLevel;int saves=0,loads=0;bool sameLevel=false;
 void BloodStainsSaved(const uint8_t* data,int size) { ++saves;savedLevel.assign(data,data+size); }
+int dried=0;
+void WetDripsReset() { ++dried; }
 void BloodStainsLoaded(const uint8_t* data,int available) { ++loads;
     sameLevel=!savedLevel.empty() && available>=int(savedLevel.size()) && !std::memcmp(data,savedLevel.data(),savedLevel.size()); }
 alignas(16) uint8_t engine[1<<25]{};
@@ -136,11 +138,11 @@ int main(int c,char** v) {
         std::printf("  save: %d of %d bytes are the same every time\n",stable,int(native.size()));
         Check(same && stable>int(native.size())/2,"save: unchanged by the hook");Check(saves==1 && savedLevel==with,"blood: told of the save");
         Reset();At<uint8_t>(aObjects+5*kObjectStride+kObjectFlags)=0xff;I<int32_t>(5,kPosition)=1;extract();
-        Check(loads==1 && sameLevel,"blood: given the same bytes back on a load");
+        Check(loads==1 && dried==1 && sameLevel,"blood: given the same bytes back on a load");
         Check(I<int32_t>(5,kPosition)==777 && I<int16_t>(1,kHitPoints)==-16384 && InRoom(1),"load: the game's own load runs, and the body is there");
         Run(600,true);Check(InRoom(1),"load: it stays");
         config.bloodStains=false;config.bulletHoles=true;BloodSavesUpdate();fill();create();Check(saves==2,"holes only: still told of the save");
-        config.bulletHoles=false;BloodSavesUpdate();fill();create();Check(saves==2,"off: nothing hooked");BloodSavesShutdown();
+        config.bulletHoles=false;config.wetDrips=false;config.wetSkin=0;BloodSavesUpdate();fill();create();Check(saves==2,"off: nothing hooked");BloodSavesShutdown();
     }
     std::printf("%s: %d/%d checks\n",failures?"FAIL":"PASS",checks-failures,checks);return failures?1:0;
 }

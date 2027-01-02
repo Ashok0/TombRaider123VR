@@ -1,5 +1,6 @@
 #include "BloodSaves.h"
 #include "BulletDecals.h"
+#include "WetDrips.h"
 #include "GameDll.h"
 #include "InlineHook.h"
 #include "Config.h"
@@ -56,7 +57,9 @@ void __cdecl Detour_Create(int demo) {
 }
 void __cdecl Detour_Extract(int demo) {
     g_extractHook.Original<Fn_Info>()(demo);
-    if(!demo && g_build) BloodStainsLoaded(LevelState(),kDataSize);
+    if(demo || !g_build) return;
+    BloodStainsLoaded(LevelState(),kDataSize);
+    WetDripsReset();
 }
 
 void Unbind() { g_createHook.Remove();g_extractHook.Remove();g_build=nullptr;g_base=0; }
@@ -66,7 +69,7 @@ void Unbind() { g_createHook.Remove();g_extractHook.Remove();g_build=nullptr;g_b
 void BloodSavesUpdate() {
     using namespace bloodsaves;
     const auto* dll=GameDllBound();const uint64_t base=GameDllBase();
-    const bool want=Cfg().enabled && (Cfg().bloodStains || Cfg().bulletHoles) && dll && base;
+    const bool want=Cfg().enabled && (Cfg().bloodStains || Cfg().bulletHoles || Cfg().wetDrips || Cfg().wetSkin>0) && dll && base;
     if(g_build && (!want || base!=g_base || g_build->stamp!=dll->timestamp)) Unbind();
     if(!want || g_build || base==g_failedBase) return;
     const Build* build=nullptr;

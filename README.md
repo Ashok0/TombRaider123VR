@@ -373,7 +373,8 @@ The sheen's strength is the original. Only its glow is limited:
    compresses the rest, so a blue light can't push the blue channel past it.
 
 This stopped the white glow on clothes and the blue glow on the training
-outfit. Wading never wets her: only swimming does.
+outfit. Wading never wets her: only swimming does. The sheen follows the light
+that really reaches her, so it fades in the dark along with the drips, and loading a save dries her.
 
 **Landing pose and facing (12-06).** With a weapon in hand every landing uses
 the canned native body, camera and arm animation. Landing meshes keep the

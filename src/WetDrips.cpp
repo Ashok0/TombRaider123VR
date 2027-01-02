@@ -1,4 +1,5 @@
 #include "WetDrips.h"
+#include "WetLight.h"
 #include "Config.h"
 #include "Engine.h"
 #include "FirstPerson.h"
@@ -21,6 +22,8 @@ namespace {
 // Lara's mesh order: 0 hips, 1-3 left leg, 4-6 right leg, 7 torso,
 // 8-10 right arm, 11-13 left arm, 14 head.
 constexpr uint32_t kItemRoom=28,kItemPos=88;
+// ITEM_INFO::il: the ambient cube and the lights, tomb1/2/3.dll alike.
+constexpr uint32_t kItemCube=228,kItemLights=324,kRoomStride=168;
 constexpr int kJoints=15;
 constexpr int16_t kNoHeight=-32512;
 constexpr int kCapacity=384;
@@ -45,6 +48,7 @@ bool g_under[kJoints]{};
 uint64_t g_lastCounter=0,g_rooms=0;
 uint32_t g_seed=0x9E3779B9u;
 bool g_loggedFirst=false;
+bool g_dryOff=false; // a save was loaded; applied again once play resumes
 
 float Random() { g_seed^=g_seed<<13;g_seed^=g_seed>>17;g_seed^=g_seed<<5;return float(g_seed&0xFFFFFF)/float(0x1000000); }
 float Signed() { return Random()*2.f-1.f; }
@@ -179,6 +183,20 @@ int BuildEye(const Affine& view) {
     return n;
 }
 
+// What the water on her shows up in, from the lighting the game uses for her.
+float LightOnLara(const GameDllLayout& dll,uint64_t base) {
+    const auto* item=*reinterpret_cast<const uint8_t* const*>(base+dll.laraItem);
+    if(!item) return 1.f;
+    const auto* pos=reinterpret_cast<const int32_t*>(item+kItemPos);
+    const float at[3]={float(pos[0]),float(pos[1]-512),float(pos[2])}; // where the game measures it
+    if(AppFlag(drva::app_off::cfg_flags)&1) // Remastered graphics
+        return wetlight::Fade(wetlight::Hd(item+kItemCube,item+kItemLights,4,at));
+    const auto* rooms=*reinterpret_cast<const uint8_t* const*>(base+dll.room);
+    const int room=*reinterpret_cast<const int16_t*>(item+kItemRoom);
+    if(!rooms || room<0) return 1.f;
+    return wetlight::Fade(wetlight::Classic(rooms+size_t(room)*kRoomStride,dll.module[4]==L'3',at));
+}
+
 void Draw(const GameDllLayout& dll,uint64_t base) {
     if(!g_count) return;
     Affine world{};
@@ -194,7 +212,7 @@ void Draw(const GameDllLayout& dll,uint64_t base) {
     glEnable(GL_SCISSOR_TEST);glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_CULL_FACE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_FALSE);
     gl::UseProgram(program);gl::BindVertexArray(vao);gl::BindBuffer(GL_ARRAY_BUFFER,vbo);
-    const float tint[4]={.78f,.86f,.95f,.6f};gl::Uniform4fv(uTint,1,tint);
+    const float tint[4]={.78f,.86f,.95f,.6f*LightOnLara(dll,base)};gl::Uniform4fv(uTint,1,tint);
     // The same head-translation rule the scene's per-eye views use.
     const bool headTranslation=!FirstPersonActive() || Cfg().firstPersonHeadTranslation;
     for(int eye=0;eye<2;++eye) {
@@ -310,6 +328,7 @@ void WetDripsPresent(bool videoOnScreen) {
     }
     // Paused: nothing falls and nobody dries.
     if(InInventory() || videoOnScreen) return;
+    if(g_dryOff) { g_dryOff=false;Clear(); }
     Simulate(*dll,base,dt);
     if(Cfg().monoTracking || !Cfg().duplicateDraws || !Cfg().perEyeView || Cfg().perEyeProjection!=1 ||
        !VR().active() || !VR().poseValid() || !Stereo().valid()) return;
@@ -327,6 +346,11 @@ bool WetSkinLevels(float out[15]) {
         out[j]=strength*w*(2.f-w);any|=out[j]>0;
     }
     return any;
+}
+
+void WetDripsReset() {
+    Clear();g_dryOff=true;
+    Log("wetdrips: save loaded, Lara starts dry");
 }
 
 void WetDripsShutdown() {

@@ -47,10 +47,16 @@ inline bool Patch(std::string& vertex,std::string& fragment) {
         // A thin water film: tight highlights from the scene lights. TR1-3
         // lights fall off steeply, so keep a floor under the attenuation.
         vec3 wetSpec = vec3(0.0);
+        // The light that really reaches her, without the floors below and from
+        // every side, so it is even over the whole body.
+        vec3 wetLight = (uAmbient[0].xyz + uAmbient[1].xyz + uAmbient[2].xyz +
+                         uAmbient[3].xyz + uAmbient[4].xyz + uAmbient[5].xyz) / 6.0;
         for (int i = 0; i < )GLSL")+std::to_string(count)+R"GLSL(; i++) {
             float point = i == 0 ? uLightPos[0].w : 1.0;
             vec3 lv = uLightPos[i].xyz - vPos * point;
             float att = mix(1.0, clamp(((1024.0 / 6.0) * (1024.0 / 6.0)) / max(dot(lv, lv), 1.0), 0.35, 2.0), point);
+            float reach = mix(1.0, clamp(((1024.0 / 6.0) * (1024.0 / 6.0)) / max(dot(lv, lv), 1.0), 0.0, 2.0), point);
+            wetLight += max(uLightCol[i].xyz, vec3(0.0)) * reach * 0.5;
             lv = normalize(lv);
             vec3 h = normalize(lv + wetV);
             wetSpec += uLightCol[i].xyz * att * max(dot(wetN, lv), 0.0) * pow(max(dot(wetN, h), 0.0), 48.0);
@@ -81,7 +87,12 @@ inline bool Patch(std::string& vertex,std::string& fragment) {
         float wetAddM = max(wetAdd.r, max(wetAdd.g, wetAdd.b));
         float wetOver = max(wetAddM - 0.12, 0.0);
         float wetKnee = min(wetAddM, 0.12) + wetOver / (1.0 + wetOver / 0.12);
-        d.rgb += wetAdd * (wetKnee / max(wetAddM, 1e-4));
+        // All of the above is tuned for a well lit Lara and has fixed floors. In
+        // the dark the same film would outshine the skin under it and look like
+        // plastic, so below that level it fades a little faster than the light.
+        float wetLit = clamp(dot(wetLight, vec3(1.0 / 3.0)) / 0.35, 0.0, 1.0);
+        wetLit *= 0.5 + 0.5 * wetLit;
+        d.rgb += wetAdd * (wetKnee / max(wetAddM, 1e-4)) * wetLit;
     }
 )GLSL");
     fragment.insert(fm,"in float vWetSkin;\n");

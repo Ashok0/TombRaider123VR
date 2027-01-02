@@ -11,6 +11,8 @@ namespace tr {
 // Advance and draw; call once per frame from ogl_present.
 void WetDripsPresent(bool videoOnScreen);
 void WetDripsShutdown();
+// A save was loaded: whatever wet her before it has not happened.
+void WetDripsReset();
 // Wet sheen strength per Lara mesh (15, in her mesh order) for the body
 // shader; false when she is dry or WetSkin is 0.
 bool WetSkinLevels(float out[15]);
