@@ -131,6 +131,7 @@
     <ClCompile Include="src\RifleScope.cpp" />
     <ClCompile Include="src\WetDrips.cpp" />
     <ClCompile Include="src\WaterEffects.cpp" />
+    <ClCompile Include="src\WaterSplash.cpp" />
     <ClCompile Include="src\Parallax.cpp" />
     <ClCompile Include="src\WristHud.cpp" />
     <ClCompile Include="src\HeadAudio.cpp" />

@@ -1,0 +1,42 @@
+
+  Assembling src\ClassicItemMatrixBridge.asm...
+  DynamicBones.cpp
+  BoneSkin.cpp
+  BulletDecals.cpp
+  EnemyBodies.cpp
+  BloodSaves.cpp
+  RifleScope.cpp
+  WetDrips.cpp
+  WaterEffects.cpp
+  WaterSplash.cpp
+  Parallax.cpp
+  WristHud.cpp
+  HeadAudio.cpp
+  Config.cpp
+  VRNativeMenu.cpp
+  dllmain.cpp
+  EnhancedEffects.cpp
+  Gamepad.cpp
+  CollectionParity.cpp
+  Hooks.cpp
+  FirstPerson.cpp
+  PortalCull.cpp
+  Sky.cpp
+  StereoRenderer.cpp
+  VRSystem.cpp
+C:\dev\TombRaider123VR\src\FirstPerson.cpp(998,32): warning C4456: declaration of 'local' hides previous local declaration [C:\dev\TombRaider123VR\TombRaiderVR.vcxproj]
+      C:\dev\TombRaider123VR\src\FirstPerson.cpp(943,19):
+      see declaration of 'local'
+  
+C:\dev\TombRaider123VR\src\FirstPerson.cpp(3309,39): warning C4456: declaration of 'r' hides previous local declaration [C:\dev\TombRaider123VR\TombRaiderVR.vcxproj]
+      C:\dev\TombRaider123VR\src\FirstPerson.cpp(3099,11):
+      see declaration of 'r'
+  
+  Generating code
+  432 of 4721 functions ( 9.2%) were compiled, the rest were copied from previous compilation.
+    22 functions were new in current compilation
+    188 functions had inline decision re-evaluated but remain unchanged
+  Finished generating code
+  TombRaiderVR.vcxproj -> C:\dev\TombRaider123VR\build\x64\Release\TombRaiderVR.dll
+  Deploying TombRaiderVR.dll to C:\Program Files (x86)\Steam\steamapps\common\Tomb Raider I-III Remastered\
+    Deployed. Settings in force: C:\Program Files (x86)\Steam\steamapps\common\Tomb Raider I-III Remastered\TombRaiderVR.ini

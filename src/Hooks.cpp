@@ -105,6 +105,7 @@
 #include "Sky.h"
 #include "FirstPerson.h"
 #include "BulletDecals.h"
+#include "WaterSplash.h"
 #include "EnemyBodies.h"
 #include "BloodSaves.h"
 #include "RifleScope.h"
@@ -1696,6 +1697,7 @@ void __cdecl Detour_ogl_present() {
     BulletDecalsPresent(FmvActive()); // also into the MP5 scope lens
     RifleScopePresent();
     WetDripsPresent(FmvActive());
+    WaterSplashUpdate();
     WaterPresent(InInventory() || FmvActive());
     ParallaxPresent();
     HeadAudioUpdate();
@@ -1798,6 +1800,7 @@ void RemoveHooks() {
     RifleScopeShutdown();
     WetDripsShutdown();
     WaterShutdown();
+    WaterSplashShutdown();
     HeadAudioShutdown();
     GamepadShutdown();
     FirstPersonShutdown();

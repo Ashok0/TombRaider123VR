@@ -34,6 +34,7 @@ struct Config {
     float waterRefraction = 1.f;         // bending of the view through the surface, 0..3
     float waterWaves = 1.f;              // swell height, 0..3
     bool  waterRipples = true;           // rings around Lara and tracked hands
+    float bigSplash = 1.f;               // crown of a long fall into water, 0..3 (0 = native)
     float waterCaustics = 1.f;           // light net under the surface, 0..3 (0 = native shimmer)
     bool  parallax = true;               // depth from texture shading on room surfaces (restart)
     float parallaxDepth = 36.f;          // deepest groove, world units (1024 = one block), 0..64

@@ -9,6 +9,7 @@
 #include "SceneCamera.h"
 #include "StereoRenderer.h"
 #include "VRSystem.h"
+#include "WaterSplash.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -249,7 +250,7 @@ void UpdateRings(float dt, bool paused) {
     const int status = LaraWaterStatus();   // 0 above, 1 under, 2 surface, 4 wade
     const bool wet = status == 1 || status == 2 || status == 4;
     const bool surface = status == 2 || status == 4;
-    if (g_prevStatus == 0 && wet) { Spawn(pos[0], pos[2], 16.0f); g_ringTimer = 0.25f; }
+    if (g_prevStatus == 0 && wet) { Spawn(pos[0], pos[2], 16.0f * WaterSplashTakeSpread()); g_ringTimer = 0.25f; }
     if ((g_prevStatus == 2 || g_prevStatus == 4) && status == 0) Spawn(pos[0], pos[2], 6.0f);
     if (surface) {
         g_ringTimer -= dt;

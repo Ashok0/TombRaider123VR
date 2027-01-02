@@ -59,6 +59,9 @@ graphics mode unless a bullet names one. Every INI setting named here is under `
   title ring. First person works in both. Classic Lara uses the same body solver
   as the Remastered model: tracked arms, hands and guns, body follow, leaning,
   crouching, jumps, body size, hidden head and physical holsters.
+- **Big splashes.** Lara's splash grows with the height she fell from, in TR1-3.
+  `BigSplash` in the ini sets the size (0 = original splash, up to 3). TR1-2's
+  classic graphics keep their original sprite splash.
 - **Colour scheme.** Dark (default) or Brighter presentation, switchable live in
   VR Options.
 - **Bullet holes.** Shots that hit walls, floors or ceilings leave a dark,

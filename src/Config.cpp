@@ -222,6 +222,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.waterRefraction=std::clamp(GetFloat(L"WaterRefraction",g_cfg.waterRefraction,ini),0.f,3.f);
     g_cfg.waterWaves=std::clamp(GetFloat(L"WaterWaves",g_cfg.waterWaves,ini),0.f,3.f);
     g_cfg.waterRipples=GetBool(L"WaterRipples",g_cfg.waterRipples,ini);
+    g_cfg.bigSplash=std::clamp(GetFloat(L"BigSplash",g_cfg.bigSplash,ini),0.f,3.f);
     g_cfg.waterCaustics=std::clamp(GetFloat(L"WaterCaustics",g_cfg.waterCaustics,ini),0.f,3.f);
     g_cfg.parallax=GetBool(L"Parallax",g_cfg.parallax,ini);
     g_cfg.parallaxDepth=std::clamp(GetFloat(L"ParallaxDepth",g_cfg.parallaxDepth,ini),0.f,64.f);

@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 49589 bytes, 1014 lines.
+// Source: TombRaiderVR.ini, 49752 bytes, 1017 lines.
 #pragma once
 
 namespace tr {
@@ -71,6 +71,8 @@ WetSkin=1.0
 ; WaterRefraction, WaterWaves and WaterCaustics range 0-3 (WaterCaustics=0
 ; keeps the original underwater shimmer). WaterRipples: rings around Lara and
 ; your hands where they break the surface.
+; BigSplash (0-3): Lara's splash grows with the height she fell from, once she
+; drops more than 1.5 blocks. 1 = normal, 0 = the original splash.
 WaterEffects=1
 WaterReflections=1
 WaterReflectionScale=0.5
@@ -78,6 +80,7 @@ WaterReflectionStrength=1.0
 WaterRefraction=1.0
 WaterWaves=1.0
 WaterRipples=1
+BigSplash=1.0
 WaterCaustics=1.0
 ; Parallax gives flat walls and floors depth: darker detail in a texture
 ; (mortar, cracks, gaps between tiles) sinks in, seen from each eye. The games
@@ -325,12 +328,12 @@ SwapEyes=0
 ; world, so the eye texture is an ordinary GL render and the compositor wants
 ; default V bounds.
 ;   upside down in the HMD but fine on the monitor .. set this to 1
-;   upside down in BOTH ......................... change FlipProjectionY instead
+)INI"
+           R"INI(;   upside down in BOTH ......................... change FlipProjectionY instead
 FlipSubmitV=0
 
 ; VR Options > Color Scheme: 0=Dark (original VR look), 1=Brighter.
-)INI"
-           R"INI(; Brighter restores native sRGB rendering, as in the October 26 color fix.
+; Brighter restores native sRGB rendering, as in the October 26 color fix.
 ; Takes effect on the next frame when changed in VR Options.
 VRBrighterColors=0
 
@@ -629,13 +632,13 @@ AmmoHudWidthMetres=0.050
 ;
 ; So the guard never fires. If the projoffset= counter in the health report is
 ; ever non-zero, something is writing a shear that this analysis says cannot
-; exist, and the log line names the shader so it can be looked at.
+)INI"
+           R"INI(; exist, and the log line names the shader so it can be looked at.
 ;
 ; What the code does IF it ever fires, recorded because both halves were got
 ; wrong the first time on TR4-6 and both were visible on a headset:
 ;
-)INI"
-           R"INI(;   * The offset is re-applied as a SKEW of the ENGINE's camera space, not as a
+;   * The offset is re-applied as a SKEW of the ENGINE's camera space, not as a
 ;     shift of the headset's NDC, and it goes innermost -- AFTER the per-eye
 ;     transform. A projection carrying shear s equals the same projection
 ;     without it applied to space pre-skewed by (s/scale)*z, so the skew
@@ -925,7 +928,8 @@ VerboseFirstFrame=1
 ; hundreds, and the log says so if it looks like a menu.
 TraceFrames=0
 
-; Virtual-key code for the capture hotkey. 0x79 = F10, 0x78 = F9, 0x7A = F11.
+)INI"
+           R"INI(; Virtual-key code for the capture hotkey. 0x79 = F10, 0x78 = F9, 0x7A = F11.
 TraceKey=0x79
 
 ; Optional frame-number trigger instead of the hotkey. 0 = hotkey only.
@@ -937,8 +941,7 @@ TraceStartFrame=0
 
 
 
-)INI"
-           R"INI(; Per-draw state dump: which matrix carries the difference between one drawn
+; Per-draw state dump: which matrix carries the difference between one drawn
 ; element and the next -- projection, view, or model. Get the screen in
 ; question up, then press DumpKey. One line per draw, logged before any of our
 ; substitutions, so what appears is what the ENGINE set. 0 = disabled.
