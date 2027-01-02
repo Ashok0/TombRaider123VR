@@ -8,7 +8,7 @@
 // comments in the template carry most of what was learned tuning this thing,
 // and a generated key=value dump would throw all of it away.
 //
-// Source: TombRaiderVR.ini, 48909 bytes, 1001 lines.
+// Source: TombRaiderVR.ini, 49589 bytes, 1014 lines.
 #pragma once
 
 namespace tr {
@@ -329,10 +329,10 @@ SwapEyes=0
 FlipSubmitV=0
 
 ; VR Options > Color Scheme: 0=Dark (original VR look), 1=Brighter.
-; Brighter restores native sRGB rendering, as in the October 26 color fix.
-; Takes effect on the next frame when changed in VR Options.
 )INI"
-           R"INI(VRBrighterColors=0
+           R"INI(; Brighter restores native sRGB rendering, as in the October 26 color fix.
+; Takes effect on the next frame when changed in VR Options.
+VRBrighterColors=0
 
 ; --- per-eye rendering ------------------------------------------------------
 
@@ -634,13 +634,13 @@ AmmoHudWidthMetres=0.050
 ; What the code does IF it ever fires, recorded because both halves were got
 ; wrong the first time on TR4-6 and both were visible on a headset:
 ;
-;   * The offset is re-applied as a SKEW of the ENGINE's camera space, not as a
+)INI"
+           R"INI(;   * The offset is re-applied as a SKEW of the ENGINE's camera space, not as a
 ;     shift of the headset's NDC, and it goes innermost -- AFTER the per-eye
 ;     transform. A projection carrying shear s equals the same projection
 ;     without it applied to space pre-skewed by (s/scale)*z, so the skew
 ;     reproduces the placement whatever else has been done to the matrix.
-)INI"
-           R"INI(;     Adding the shear onto the eye frustum instead puts it on the far side of
+;     Adding the shear onto the eye frustum instead puts it on the far side of
 ;     the head transform, and the offset then swings with head orientation.
 ;   * It is converted ANGLE to ANGLE by dividing through the engine's own
 ;     m00/m11, not copied as a raw NDC value. The frustums differ: measured on
@@ -771,6 +771,12 @@ GamepadEnabled=1
 ; On: Walk + stick down requests a Lara-relative backward hop in third person
 ; in TR1-5. First-person movement/crawling and TR6 native controls are unchanged.
 HybridModernTankControls=0
+
+; Holding Jump on the controller while running: 0 = jump at once, like Space
+; (default); 1 = wait for the next ledge and take off on the last stride, for
+; the longest gaps. With 1, tap Jump for raised platforms. TR1-5. Restart after
+; editing.
+RunningLedgeJump=0
 
 ; 1 = log every controller press and release for the whole session, plus which
 ; controllers were found. For reporting input problems, for example with Steam
@@ -931,7 +937,8 @@ TraceStartFrame=0
 
 
 
-; Per-draw state dump: which matrix carries the difference between one drawn
+)INI"
+           R"INI(; Per-draw state dump: which matrix carries the difference between one drawn
 ; element and the next -- projection, view, or model. Get the screen in
 ; question up, then press DumpKey. One line per draw, logged before any of our
 ; substitutions, so what appears is what the ENGINE set. 0 = disabled.
@@ -944,8 +951,7 @@ DumpKey=0x78
 ; Same spring and chest-region defaults as the TR4/5 mod.
 ; DynamicBones=0 disables all physics. ChestStrength scales the visible bounce.
 ; DriveMode=1 responds to landings; 0 uses filtered torso acceleration.
-)INI"
-           R"INI(; Shader=1 moves the chest per vertex; 0 uses the whole-torso debug fallback.
+; Shader=1 moves the chest per vertex; 0 uses the whole-torso debug fallback.
 ; Apply=0 keeps measurements only. RegionDebug=30 shows the selected area.
 DynamicBones=1
 DynamicBonesTorsoJoint=7

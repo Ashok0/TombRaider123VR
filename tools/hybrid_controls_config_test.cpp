@@ -23,6 +23,9 @@ int wmain(int argc,wchar_t** argv) {
     std::fclose(file);
     tr::LoadConfig(path);
     Check(!tr::Cfg().hybridModernTankControls,"fresh install reads Off");
+    Check(!tr::Cfg().runningLedgeJump && std::strstr(text,"RunningLedgeJump=0\n"),"held Jump acts like Space on a fresh install");
+    Check(WritePrivateProfileStringW(L"VR",L"RunningLedgeJump",L"1",path)!=FALSE,"write ledge jump");
+    tr::LoadConfig(path);Check(tr::Cfg().runningLedgeJump,"the ledge auto-jump can be turned on");
     Check(WritePrivateProfileStringW(L"VR",L"HybridModernTankControls",L"1",path)!=FALSE,"write opt-in");
     tr::LoadConfig(path);Check(tr::Cfg().hybridModernTankControls,"explicit On enables shortcut");
     Check(WritePrivateProfileStringW(L"VR",L"HybridModernTankControls",nullptr,path)!=FALSE,"remove key to emulate older INI");

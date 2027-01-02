@@ -373,8 +373,8 @@ struct GroundJumpIntent {
         if (!eligible) Cancel();
         else if (pressed && !held) { pending=true; until=now+.25; edgeBlocked=false; }
         if (!pressed) {
-            // A quick release is a manual jump; releasing a long hold cancels.
-            if (edgeWaiting) { pending=eligible && now<=until; edgeWaiting=false; }
+            // Letting go before the edge jumps there and then: no press is lost.
+            if (edgeWaiting) { pending=eligible; until=now+.25; edgeWaiting=false; }
             edgeBlocked=false;
         }
         held=pressed;
@@ -4932,7 +4932,7 @@ struct GroundJumpInputScope {
         // First-person VR already forces Modern Controls. Classic controls
         // have a separate stride-readiness gate; keep their native timing.
         const bool runIntent=NewControls() && forward && !(*input&locomotion::Walk) && (state==0 || state==1 || state==2);
-        if (g_groundJump.held && !g_groundJump.edgeBlocked && runIntent &&
+        if (Cfg().runningLedgeJump && g_groundJump.held && !g_groundJump.edgeBlocked && runIntent &&
             (g_groundJump.edgeWaiting || g_groundJump.Wants(now)) && (lookahead=RunningJumpLookahead())) {
             waiting=g_groundJump.edgeWaiting=true;
         } else if (g_groundJump.edgeWaiting) g_groundJump.Cancel();

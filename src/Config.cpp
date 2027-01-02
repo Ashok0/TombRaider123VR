@@ -418,6 +418,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.dpadShiftDeadzone   = GetFloat(L"DpadShiftDeadzone",   g_cfg.dpadShiftDeadzone,  ini);
     g_cfg.gamepadLogButtons   = GetBool (L"GamepadLogButtons",  g_cfg.gamepadLogButtons,  ini);
     g_cfg.vrBrighterColors = GetBool(L"VRBrighterColors",false,ini);
+    g_cfg.runningLedgeJump = GetBool(L"RunningLedgeJump",false,ini);
     g_cfg.hybridModernTankControls = GetBool(L"HybridModernTankControls",false,ini);
     LogF("config: Hybrid Modern/Tank Controls=%s (third-person Walk + back hop)",
         g_cfg.hybridModernTankControls ? "ON" : "OFF");

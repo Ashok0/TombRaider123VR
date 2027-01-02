@@ -567,7 +567,12 @@ the mod, filed under a fingerprint of the level state inside the save, so the ga
 not changed. It covers the last 1,024 saves and is safe to delete (the stains and holes are then gone; the saves
 are not). `BloodStains=0` turns them off.
 
-**Running auto-jump distance.** Holding Jump during a running jump now keeps
+**Controller Jump while running.** Holding Jump on the controller now jumps at once,
+like Space. `RunningLedgeJump=1` brings back the ledge auto-jump: a held Jump waits for
+the next edge and takes off on the last stride, for the longest gaps. Letting go before
+the edge jumps there and then, so tap Jump for raised platforms.
+
+**Running auto-jump distance** (`RunningLedgeJump=1`). Holding Jump during a running jump keeps
 the native run-up and takes off on the last supported stride before the drop.
 The earlier assist could leave the ground several strides early and fall short
 of maximum-distance gaps. Stationary jumps still skip the preparatory crouch.

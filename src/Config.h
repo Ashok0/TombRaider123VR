@@ -606,6 +606,7 @@ struct Config {
     // Hybrid Modern/Tank Controls: opt-in third-person Walk + back hop.
     // Off preserves native controls, including Modern camera-relative walking.
     bool hybridModernTankControls = false;
+    bool runningLedgeJump = false; // Held controller Jump waits for the ledge; off acts like Space.
     bool  valveIndexControllers = false;
     float valveIndexGripPress = .55f;
     float valveIndexGripRelease = .35f;
